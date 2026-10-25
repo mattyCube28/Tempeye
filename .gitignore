@@ -1,0 +1,42 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Database / local data / binaries
+*.db
+*.sqlite3
+*.bak
+*.dump
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Lab 1 & local working docx files (not pushed to GitHub repo)
+all_paragraphs.txt
+build_perfect_doc.py
+docx_full_text.txt
+orig_doc_analysis.txt
+test_out.docx
+test_tab.docx
+user_input_content.txt
+*.docx
+*.pdf
+*.png
