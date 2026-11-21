@@ -1,0 +1,154 @@
+"""Endpoints for service act creation, manual editing, and digital sign-off (MF-19)."""
+
+import hashlib
+import uuid
+from datetime import UTC, datetime
+
+from fastapi import APIRouter, Depends, Query, Request, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.database import get_db
+from app.core.exceptions import ConflictError, NotFoundError
+from app.core.security import get_current_user, require_roles
+from app.models.defect import ServiceAct
+from app.models.enums import InspectionStatus, ServiceActStatus, UserRole
+from app.models.user import User
+from app.repositories import AuditLogRepository, InspectionRepository, ServiceActRepository
+from app.schemas.common import PaginatedResponse
+from app.schemas.inspection import (
+    ServiceActCreate,
+    ServiceActResponse,
+    ServiceActSignRequest,
+    ServiceActUpdate,
+)
+
+router = APIRouter(prefix="/service-acts", tags=["Service Acts"])
+
+
+@router.get(
+    "",
+    response_model=PaginatedResponse[ServiceActResponse],
+    summary="List technical service acts",
+)
+async def list_service_acts(
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=50, ge=1, le=200),
+    _: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> PaginatedResponse[ServiceActResponse]:
+    """Return paginated service acts ordered newest-first."""
+    repo = ServiceActRepository(db)
+    items, total = await repo.list_ordered(offset=offset, limit=limit)
+    return PaginatedResponse(
+        total=total,
+        offset=offset,
+        limit=limit,
+        items=[ServiceActResponse.model_validate(a) for a in items],
+    )
+
+
+@router.post(
+    "",
+    response_model=ServiceActResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a service act draft linked to an inspection",
+)
+async def create_service_act(
+    payload: ServiceActCreate,
+    _: User = Depends(require_roles(UserRole.ENGINEER, UserRole.ADMIN)),
+    db: AsyncSession = Depends(get_db),
+) -> ServiceActResponse:
+    """Persist a preliminary service act draft for an existing inspection."""
+    insp_repo = InspectionRepository(db)
+    inspection = await insp_repo.get_by_id(payload.inspection_id)
+    if inspection is None:
+        raise NotFoundError("inspection.not_found")
+
+    act_repo = ServiceActRepository(db)
+    if await act_repo.get_by_inspection_id(payload.inspection_id) is not None:
+        raise ConflictError("common.conflict")
+
+    act = ServiceAct(**payload.model_dump())
+    created = await act_repo.create(act)
+    await insp_repo.update(inspection, {"status": InspectionStatus.ACT_GENERATED})
+    return ServiceActResponse.model_validate(created)
+
+
+@router.patch(
+    "/{act_id}",
+    response_model=ServiceActResponse,
+    summary="Edit a preliminary service act before sign-off (Engineer/Admin)",
+)
+async def update_service_act(
+    act_id: uuid.UUID,
+    payload: ServiceActUpdate,
+    _: User = Depends(require_roles(UserRole.ENGINEER, UserRole.ADMIN)),
+    db: AsyncSession = Depends(get_db),
+) -> ServiceActResponse:
+    """Allow engineers to refine draft text before signing (BR-2 mitigation)."""
+    repo = ServiceActRepository(db)
+    act = await repo.get_by_id(act_id)
+    if act is None:
+        raise NotFoundError("service_act.not_found")
+    if act.status == ServiceActStatus.SIGNED:
+        raise ConflictError("service_act.already_signed")
+
+    updated = await repo.update(
+        act,
+        {
+            "final_text": payload.final_text,
+            "status": ServiceActStatus.REVIEWED,
+        },
+    )
+    return ServiceActResponse.model_validate(updated)
+
+
+@router.post(
+    "/{act_id}/sign",
+    response_model=ServiceActResponse,
+    summary="Digitally sign and finalize a service act (Engineer/Admin)",
+)
+async def sign_service_act(
+    act_id: uuid.UUID,
+    payload: ServiceActSignRequest,
+    request: Request,
+    signer: User = Depends(require_roles(UserRole.ENGINEER, UserRole.ADMIN)),
+    db: AsyncSession = Depends(get_db),
+) -> ServiceActResponse:
+    """Apply an integrity SHA-256 signature and lock the service act."""
+    act_repo = ServiceActRepository(db)
+    act = await act_repo.get_by_id(act_id)
+    if act is None:
+        raise NotFoundError("service_act.not_found")
+    if act.status == ServiceActStatus.SIGNED:
+        raise ConflictError("service_act.already_signed")
+
+    final_text = payload.final_text or act.final_text or act.draft_text
+    signed_at = datetime.now(UTC)
+    sig_source = f"{act.id}:{signer.id}:{signed_at.isoformat()}:{final_text}"
+    signature_hash = hashlib.sha256(sig_source.encode("utf-8")).hexdigest()
+
+    signed = await act_repo.mark_signed(
+        act=act,
+        signer_id=signer.id,
+        signed_at=signed_at,
+        signature_hash=signature_hash,
+        final_text=final_text,
+        status_value=ServiceActStatus.SIGNED,
+    )
+
+    insp_repo = InspectionRepository(db)
+    inspection = await insp_repo.get_by_id(act.inspection_id)
+    if inspection is not None:
+        await insp_repo.update(inspection, {"status": InspectionStatus.SIGNED})
+
+    audit_repo = AuditLogRepository(db)
+    await audit_repo.record_action(
+        actor_user_id=signer.id,
+        action="service_act.sign",
+        entity_type="service_act",
+        entity_id=str(signed.id),
+        new_values={"act_number": signed.act_number, "signature_hash": signature_hash},
+        ip_address=request.client.host if request.client else None,
+    )
+    return ServiceActResponse.model_validate(signed)
