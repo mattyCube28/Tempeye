@@ -1,0 +1,23 @@
+flowchart LR
+    subgraph Clients["Клієнтські компоненти"]
+        IoT["IoT-модуль ESP32 (Wokwi)<br/>DHT22, Геркон, LED, LittleFS"]
+        Web["Web-клієнт (React)<br/>Адміністрування та моніторинг"]
+        Mobile["Мобільний клієнт (Kotlin Android)<br/>Інспекції, QR, GPS, Room DB"]
+    end
+
+    subgraph Server["Серверна частина TempEye (Docker Compose)"]
+        API["FastAPI REST API (/api/v1)<br/>JWT, RBAC, IoT Key, i18n (uk/en)"]
+        Repo["Рівень доступу до даних<br/>SQLAlchemy 2.0 Async Repositories"]
+        Alembic["Міграції схеми БД (Alembic)"]
+        DB[("PostgreSQL 16<br/>14 таблиць, TIMESTAMPTZ, JSONB")]
+    end
+
+    ExtLLM["Зовнішній LLM API (ЛР №3)<br/>Gemini / Hugging Face"]
+
+    IoT -->|"HTTP POST JSON (Wi-Fi)"| API
+    Web -->|"HTTPS REST JSON"| API
+    Mobile -->|"HTTPS REST JSON (Sync)"| API
+    API --> Repo
+    Repo --> DB
+    Alembic -.->|"DDL міграції"| DB
+    API -.->|"Генерація чернетки акта (ЛР №3)"| ExtLLM

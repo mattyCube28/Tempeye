@@ -1,0 +1,57 @@
+@startuml TempEye_Server_UseCases
+left to right direction
+skinparam packageStyle rectangle
+
+actor "IoT-пристрій (ESP32)" as IoT
+actor "Спостерігач (Observer)" as Observer
+actor "Інженер (Engineer)" as Engineer
+actor "Адміністратор (Admin)" as Admin
+
+Observer <|-- Engineer
+Engineer <|-- Admin
+
+rectangle "Серверна частина TempEye (FastAPI + PostgreSQL)" {
+    usecase "UC-01: Автентифікація IoT за ключем сертифіката" as UC01
+    usecase "UC-02: Прийом телеметрії (live / batch LittleFS)" as UC02
+    usecase "UC-03: Прийом heartbeat-сигналу" as UC03
+
+    usecase "UC-04: Реєстрація (GDPR) та JWT-вхід" as UC04
+    usecase "UC-05: Налаштування мови (uk/en), одиниць та часового поясу" as UC05
+    usecase "UC-06: Перегляд паспортів обладнання та телеметрії" as UC06
+    usecase "UC-07: Перегляд реєстру інспекцій, дефектів і актів" as UC07
+
+    usecase "UC-08: Пошук паспорта за QR-токеном" as UC08
+    usecase "UC-09: Ідемпотентна синхронізація інспекції (GPS)" as UC09
+    usecase "UC-10: Реєстрація дефекту та фотодоказів" as UC10
+    usecase "UC-11: Редагування та цифрове підписання акта" as UC11
+
+    usecase "UC-12: CRUD паспортів обладнання та техдокументації" as UC12
+    usecase "UC-13: Конструктор динамічних чек-листів" as UC13
+    usecase "UC-14: Планування інспекційних завдань" as UC14
+    usecase "UC-15: Управління користувачами та ролями (RBAC)" as UC15
+    usecase "UC-16: Випуск та відкликання сертифікатів IoT" as UC16
+    usecase "UC-17: Перегляд журналу аудиту" as UC17
+}
+
+IoT --> UC02
+IoT --> UC03
+UC02 ..> UC01 : <<include>>
+UC03 ..> UC01 : <<include>>
+
+Observer --> UC04
+Observer --> UC05
+Observer --> UC06
+Observer --> UC07
+
+Engineer --> UC08
+Engineer --> UC09
+Engineer --> UC10
+Engineer --> UC11
+
+Admin --> UC12
+Admin --> UC13
+Admin --> UC14
+Admin --> UC15
+Admin --> UC16
+Admin --> UC17
+@enduml

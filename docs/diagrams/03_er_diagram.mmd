@@ -1,0 +1,25 @@
+erDiagram
+    USERS ||--o{ INSPECTIONS : "проводить"
+    USERS ||--o{ INSPECTION_TASKS : "виконує"
+    USERS ||--o{ DEFECTS : "реєструє"
+    USERS ||--o{ SERVICE_ACTS : "підписує"
+    USERS ||--o{ EQUIPMENT_DOCUMENTS : "завантажує"
+    USERS ||--o{ CHECKLIST_TEMPLATES : "створює"
+    USERS ||--o{ AUDIT_LOGS : "ініціює"
+
+    EQUIPMENT_PASSPORTS ||--o{ CERTIFICATES : "автентифікується"
+    EQUIPMENT_PASSPORTS ||--o{ EQUIPMENT_DOCUMENTS : "містить"
+    EQUIPMENT_PASSPORTS ||--o{ TELEMETRY_RECORDS : "генерує"
+    EQUIPMENT_PASSPORTS ||--o{ TELEMETRY_AGGREGATES : "агрегує"
+    EQUIPMENT_PASSPORTS ||--o{ INSPECTION_TASKS : "планується"
+    EQUIPMENT_PASSPORTS ||--o{ INSPECTIONS : "перевіряється"
+    EQUIPMENT_PASSPORTS ||--o{ DEFECTS : "має"
+
+    CHECKLIST_TEMPLATES ||--o{ CHECKLIST_ITEMS : "складається з"
+    CHECKLIST_TEMPLATES ||--o{ INSPECTION_TASKS : "використовується у"
+    CHECKLIST_TEMPLATES ||--o{ INSPECTIONS : "використовується у"
+
+    INSPECTION_TASKS ||--o| INSPECTIONS : "виконується як"
+    INSPECTIONS ||--o| SERVICE_ACTS : "формує"
+    INSPECTIONS ||--o{ DEFECTS : "виявляє"
+    DEFECTS ||--o{ DEFECT_PHOTOS : "підтверджується"

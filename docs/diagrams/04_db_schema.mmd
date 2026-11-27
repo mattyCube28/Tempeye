@@ -1,0 +1,192 @@
+erDiagram
+    users {
+        uuid id PK
+        varchar email UK
+        varchar password_hash
+        varchar full_name
+        varchar role
+        varchar preferred_language
+        varchar preferred_unit_system
+        varchar timezone
+        timestamptz gdpr_consent_at
+        boolean is_active
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    equipment_passports {
+        uuid id PK
+        varchar serial_number UK
+        varchar qr_token UK
+        varchar name_uk
+        varchar name_en
+        varchar model_code
+        varchar location_name
+        float latitude
+        float longitude
+        timestamptz commissioned_at
+        int inspection_interval_days
+        float temp_min_c
+        float temp_max_c
+        float humidity_max_pct
+        varchar status
+        timestamptz last_heartbeat_at
+    }
+    certificates {
+        uuid id PK
+        uuid equipment_id FK
+        varchar subject_name
+        varchar serial_number UK
+        varchar fingerprint_sha256 UK
+        text public_key_pem
+        varchar api_key_hash UK
+        varchar status
+        timestamptz issued_at
+        timestamptz expires_at
+        timestamptz revoked_at
+    }
+    equipment_documents {
+        uuid id PK
+        uuid equipment_id FK
+        varchar title_uk
+        varchar title_en
+        varchar doc_type
+        varchar file_url
+        varchar checksum_sha256
+        int file_size_bytes
+        boolean is_verified
+        uuid uploaded_by FK
+        timestamptz created_at
+    }
+    telemetry_records {
+        bigint id PK
+        uuid equipment_id FK
+        timestamptz recorded_at
+        timestamptz received_at
+        float temperature_c
+        float humidity_pct
+        boolean enclosure_open
+        int rssi_dbm
+        varchar source_mode
+        uuid client_record_id UK
+    }
+    telemetry_aggregates {
+        uuid id PK
+        uuid equipment_id FK
+        timestamptz bucket_start
+        varchar granularity
+        float avg_temp_c
+        float min_temp_c
+        float max_temp_c
+        float avg_humidity_pct
+        int breach_count
+        int sample_count
+    }
+    checklist_templates {
+        uuid id PK
+        varchar code UK
+        varchar title_uk
+        varchar title_en
+        int version
+        boolean is_active
+        uuid created_by FK
+        timestamptz created_at
+    }
+    checklist_items {
+        uuid id PK
+        uuid template_id FK
+        int order_index
+        varchar question_uk
+        varchar question_en
+        varchar field_type
+        jsonb options_json
+        boolean is_required
+    }
+    inspection_tasks {
+        uuid id PK
+        uuid equipment_id FK
+        uuid template_id FK
+        uuid assigned_to FK
+        timestamptz scheduled_due_at
+        varchar status
+        timestamptz created_at
+    }
+    inspections {
+        uuid id PK
+        uuid task_id FK
+        uuid equipment_id FK
+        uuid template_id FK
+        uuid engineer_id FK
+        uuid client_uuid UK
+        timestamptz started_at
+        timestamptz completed_at
+        timestamptz synced_at
+        float gps_lat
+        float gps_lng
+        jsonb answers_json
+        varchar status
+    }
+    defects {
+        uuid id PK
+        uuid equipment_id FK
+        uuid inspection_id FK
+        uuid reported_by FK
+        varchar title
+        text description
+        varchar severity
+        varchar status
+        timestamptz detected_at
+        timestamptz resolved_at
+    }
+    defect_photos {
+        uuid id PK
+        uuid defect_id FK
+        varchar file_url
+        varchar checksum_sha256
+        timestamptz captured_at
+    }
+    service_acts {
+        uuid id PK
+        uuid inspection_id FK
+        varchar act_number UK
+        varchar llm_provider
+        varchar llm_model
+        text draft_text
+        text final_text
+        varchar status
+        uuid signed_by FK
+        timestamptz signed_at
+        varchar signature_hash
+    }
+    audit_logs {
+        bigint id PK
+        uuid actor_user_id FK
+        varchar action
+        varchar entity_type
+        varchar entity_id
+        jsonb old_values_json
+        jsonb new_values_json
+        varchar ip_address
+        timestamptz created_at
+    }
+
+    users ||--o{ inspections : "engineer_id"
+    users ||--o{ inspection_tasks : "assigned_to"
+    users ||--o{ defects : "reported_by"
+    users ||--o{ service_acts : "signed_by"
+    users ||--o{ equipment_documents : "uploaded_by"
+    users ||--o{ checklist_templates : "created_by"
+    users ||--o{ audit_logs : "actor_user_id"
+    equipment_passports ||--o{ certificates : "equipment_id"
+    equipment_passports ||--o{ equipment_documents : "equipment_id"
+    equipment_passports ||--o{ telemetry_records : "equipment_id"
+    equipment_passports ||--o{ telemetry_aggregates : "equipment_id"
+    equipment_passports ||--o{ inspection_tasks : "equipment_id"
+    equipment_passports ||--o{ inspections : "equipment_id"
+    equipment_passports ||--o{ defects : "equipment_id"
+    checklist_templates ||--o{ checklist_items : "template_id"
+    checklist_templates ||--o{ inspection_tasks : "template_id"
+    checklist_templates ||--o{ inspections : "template_id"
+    inspection_tasks ||--o| inspections : "task_id"
+    inspections ||--o| service_acts : "inspection_id"
+    inspections ||--o{ defects : "inspection_id"
+    defects ||--o{ defect_photos : "defect_id"
