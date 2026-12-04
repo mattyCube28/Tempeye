@@ -9,7 +9,7 @@ class Settings(BaseSettings):
     """Central configuration object for the TempEye FastAPI backend."""
 
     APP_NAME: str = "TempEye Backend API"
-    APP_VERSION: str = "0.2.0"
+    APP_VERSION: str = "0.3.0"
     DEBUG: bool = True
 
     DATABASE_URL: str = (

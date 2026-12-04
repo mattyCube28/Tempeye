@@ -1,0 +1,47 @@
+@startuml TempEye_Server_Activity
+title UML-діаграма діяльності серверної частини TempEye\n(Аналіз телеметрії, індекс здоров'я EHI та адміністративний SLA-watchdog)
+
+|IoT / Клієнт|
+start
+:Надсилання запиту\n(телеметрія / діагностика EHI / адміністрування);
+
+|FastAPI API Gateway & Security|
+if (Тип запиту?) then (IoT телеметрія)
+  :Перевірка X-Device-Key\n(SHA-256 + статус ACTIVE + термін дії);
+  if (Ключ валідний?) then (Ні)
+    :HTTP 401 Unauthorized\n(локалізована помилка uk/en);
+    stop
+  else (Так)
+    :Ідемпотентний запис пакету\n(equipment_id, client_record_id);
+  endif
+else (REST API користувача)
+  :Перевірка Bearer JWT та RBAC\n(observer / engineer / admin);
+  if (Доступ дозволено?) then (Ні)
+    :HTTP 401 / 403\n(локалізована помилка uk/en);
+    stop
+  else (Так)
+  endif
+endif
+
+|Business Logic (AnalyticsService)|
+if (Операція бізнес-логіки?) then (Діагностика EHI)
+  :Вибірка телеметрії за вікно\n+ відкриті дефекти + прострочені огляди;
+  fork
+    :Точка роси Магнуса–Тетенса\nта класифікація ризику конденсації;
+  fork again
+    :Експоненціальне згладжування EMA\nта Z-score детекція аномалій;
+  fork again
+    :Лінійна регресія МНК (OLS)\nта прогноз часу до порогу T_max/T_min;
+  end fork
+  :Розрахунок композитного індексу\nздоров'я EHI in [0; 100];
+  :Локалізація рекомендацій (uk/en)\nта конвертація одиниць (°C / °F);
+else (Адміністрування)
+  |Server Administration (AdminService)|
+  :Виконання операції:\nStats / SHA-256 Backup /\nPrune Telemetry / Sweep Certs / Watchdog;
+  :Фіксація незмінного запису\nу журналі audit_logs;
+endif
+
+|FastAPI API Gateway & Security|
+:Формування JSON / CSV відповіді\n(HTTP 200 / 201);
+stop
+@enduml

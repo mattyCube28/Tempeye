@@ -3,7 +3,7 @@
   "info": {
     "title": "TempEye Backend API",
     "description": "REST API and PostgreSQL data layer for TempEye — Digital Technical Inspection Logging & Enclosure Monitoring Ecosystem for Autonomous Energy Modules.",
-    "version": "0.2.0"
+    "version": "0.3.0"
   },
   "paths": {
     "/api/v1/auth/register": {
@@ -1113,6 +1113,270 @@
                     "$ref": "#/components/schemas/TelemetryPointOut"
                   },
                   "title": "Response Get Equipment Telemetry Api V1 Telemetry Equipment  Equipment Id  Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/analytics/equipment/{equipment_id}/health": {
+      "get": {
+        "tags": [
+          "Business Logic & Analytics"
+        ],
+        "summary": "Compute Composite Equipment Health Index, Dew Point, OLS Trend & Z-Score Anomalies",
+        "description": "Run mathematical diagnostics on an autonomous energy module's recent telemetry & state.",
+        "operationId": "get_equipment_health_api_v1_analytics_equipment__equipment_id__health_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "equipment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Equipment Id"
+            }
+          },
+          {
+            "name": "window_hours",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 720,
+              "minimum": 1,
+              "default": 24,
+              "title": "Window Hours"
+            }
+          },
+          {
+            "name": "z_threshold",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "maximum": 5.0,
+              "minimum": 1.0,
+              "default": 2.0,
+              "title": "Z Threshold"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EquipmentHealthReport"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/analytics/equipment/{equipment_id}/aggregate": {
+      "post": {
+        "tags": [
+          "Business Logic & Analytics"
+        ],
+        "summary": "Aggregate raw telemetry into hourly or daily time buckets (Admin / Engineer)",
+        "description": "Compute and upsert pre-aggregated telemetry metrics into telemetry_aggregates.",
+        "operationId": "aggregate_equipment_telemetry_api_v1_analytics_equipment__equipment_id__aggregate_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "equipment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Equipment Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AggregateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AggregateRunResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/analytics/equipment/{equipment_id}/aggregates": {
+      "get": {
+        "tags": [
+          "Business Logic & Analytics"
+        ],
+        "summary": "Query pre-computed hourly/daily telemetry aggregates in user units and timezone",
+        "description": "Retrieve pre-computed telemetry aggregates localized for the requesting user.",
+        "operationId": "list_equipment_aggregates_api_v1_analytics_equipment__equipment_id__aggregates_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "equipment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Equipment Id"
+            }
+          },
+          {
+            "name": "granularity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/AggregationGranularity"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Granularity"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TelemetryAggregateOut"
+                  },
+                  "title": "Response List Equipment Aggregates Api V1 Analytics Equipment  Equipment Id  Aggregates Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/analytics/fleet-summary": {
+      "get": {
+        "tags": [
+          "Business Logic & Analytics"
+        ],
+        "summary": "Retrieve fleet-wide KPI overview and average Equipment Health Index",
+        "description": "Return aggregated health, defect, and inspection SLA KPIs across all modules.",
+        "operationId": "get_fleet_summary_api_v1_analytics_fleet_summary_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "window_hours",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 720,
+              "minimum": 1,
+              "default": 24,
+              "title": "Window Hours"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetSummaryResponse"
                 }
               }
             }
@@ -2494,6 +2758,262 @@
         }
       }
     },
+    "/api/v1/admin/stats": {
+      "get": {
+        "tags": [
+          "Server Administration"
+        ],
+        "summary": "Retrieve database entity counts and server runtime diagnostics (Admin only)",
+        "description": "Return operational counts for users, equipment, certificates, telemetry, and audit logs.",
+        "operationId": "get_system_stats_api_v1_admin_stats_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemStatsResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/backup": {
+      "post": {
+        "tags": [
+          "Server Administration"
+        ],
+        "summary": "Create a SHA-256 checksummed logical JSON backup snapshot (Admin only)",
+        "description": "Export core operational tables as a verified JSON snapshot and record an audit entry.",
+        "operationId": "create_backup_snapshot_api_v1_admin_backup_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupSnapshotResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/maintenance/prune-telemetry": {
+      "post": {
+        "tags": [
+          "Server Administration"
+        ],
+        "summary": "Prune aged raw telemetry records according to retention policy (Admin only)",
+        "description": "Delete or dry-run count raw telemetry records older than the configured retention period.",
+        "operationId": "prune_telemetry_api_v1_admin_maintenance_prune_telemetry_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TelemetryPruneRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelemetryPruneResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/maintenance/sweep-certificates": {
+      "post": {
+        "tags": [
+          "Server Administration"
+        ],
+        "summary": "Sweep and mark expired IoT device certificates as EXPIRED (Admin only)",
+        "description": "Automatically transition expired ACTIVE IoT certificates to EXPIRED status.",
+        "operationId": "sweep_certificates_api_v1_admin_maintenance_sweep_certificates_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CertificateSweepResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/maintenance/run-watchdog": {
+      "post": {
+        "tags": [
+          "Server Administration"
+        ],
+        "summary": "Run fleet SLA watchdog for offline heartbeats and overdue tasks (Admin only)",
+        "description": "Mark stale ONLINE modules as OFFLINE and past-due inspection tasks as OVERDUE.",
+        "operationId": "run_fleet_watchdog_api_v1_admin_maintenance_run_watchdog_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WatchdogRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchdogRunResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/audit-logs/export": {
+      "get": {
+        "tags": [
+          "Server Administration"
+        ],
+        "summary": "Export immutable audit trail as UTF-8 CSV (Admin only)",
+        "description": "Download filtered audit log records in CSV format for SIEM ingestion or compliance.",
+        "operationId": "export_audit_logs_csv_api_v1_admin_audit_logs_export_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "entity_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Entity Type"
+            }
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Action"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 5000,
+              "minimum": 1,
+              "default": 1000,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/health": {
       "get": {
         "tags": [
@@ -2523,6 +3043,128 @@
   },
   "components": {
     "schemas": {
+      "AggregateRequest": {
+        "properties": {
+          "granularity": {
+            "$ref": "#/components/schemas/AggregationGranularity",
+            "default": "hourly"
+          },
+          "start_time": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Time"
+          },
+          "end_time": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Time"
+          }
+        },
+        "type": "object",
+        "title": "AggregateRequest",
+        "description": "Parameters for triggering time-series telemetry aggregation."
+      },
+      "AggregateRunResponse": {
+        "properties": {
+          "equipment_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Equipment Id"
+          },
+          "granularity": {
+            "$ref": "#/components/schemas/AggregationGranularity"
+          },
+          "buckets_processed": {
+            "type": "integer",
+            "title": "Buckets Processed"
+          },
+          "records_analyzed": {
+            "type": "integer",
+            "title": "Records Analyzed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "equipment_id",
+          "granularity",
+          "buckets_processed",
+          "records_analyzed"
+        ],
+        "title": "AggregateRunResponse",
+        "description": "Summary of an executed telemetry aggregation job."
+      },
+      "AggregationGranularity": {
+        "type": "string",
+        "enum": [
+          "hourly",
+          "daily"
+        ],
+        "title": "AggregationGranularity",
+        "description": "Time bucket granularity for pre-computed telemetry summaries (MF-13)."
+      },
+      "AnomalyPoint": {
+        "properties": {
+          "record_id": {
+            "type": "integer",
+            "title": "Record Id"
+          },
+          "recorded_at_utc": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Recorded At Utc"
+          },
+          "recorded_at_local": {
+            "type": "string",
+            "title": "Recorded At Local"
+          },
+          "metric": {
+            "type": "string",
+            "enum": [
+              "temperature",
+              "humidity"
+            ],
+            "title": "Metric"
+          },
+          "value": {
+            "type": "number",
+            "title": "Value"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit"
+          },
+          "z_score": {
+            "type": "number",
+            "title": "Z Score"
+          }
+        },
+        "type": "object",
+        "required": [
+          "record_id",
+          "recorded_at_utc",
+          "recorded_at_local",
+          "metric",
+          "value",
+          "unit",
+          "z_score"
+        ],
+        "title": "AnomalyPoint",
+        "description": "Statistical outlier detected via Z-score analysis."
+      },
       "AuditLogResponse": {
         "properties": {
           "id": {
@@ -2608,6 +3250,45 @@
         ],
         "title": "AuditLogResponse",
         "description": "Read-only representation of an audit trail record."
+      },
+      "BackupSnapshotResponse": {
+        "properties": {
+          "snapshot_version": {
+            "type": "string",
+            "title": "Snapshot Version"
+          },
+          "generated_at_utc": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Generated At Utc"
+          },
+          "checksum_sha256": {
+            "type": "string",
+            "title": "Checksum Sha256"
+          },
+          "entity_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Entity Counts"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Payload"
+          }
+        },
+        "type": "object",
+        "required": [
+          "snapshot_version",
+          "generated_at_utc",
+          "checksum_sha256",
+          "entity_counts",
+          "payload"
+        ],
+        "title": "BackupSnapshotResponse",
+        "description": "Checksummed logical JSON snapshot of core server state."
       },
       "CertificateCreate": {
         "properties": {
@@ -2820,6 +3501,34 @@
         ],
         "title": "CertificateStatus",
         "description": "Lifecycle status of IoT and system certificates."
+      },
+      "CertificateSweepResponse": {
+        "properties": {
+          "checked_at_utc": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Checked At Utc"
+          },
+          "expired_count": {
+            "type": "integer",
+            "title": "Expired Count"
+          },
+          "expired_certificate_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Expired Certificate Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "checked_at_utc",
+          "expired_count",
+          "expired_certificate_ids"
+        ],
+        "title": "CertificateSweepResponse",
+        "description": "Outcome of marking expired IoT certificates as EXPIRED."
       },
       "ChecklistFieldType": {
         "type": "string",
@@ -3375,6 +4084,51 @@
         "title": "DefectStatusUpdate",
         "description": "Payload to advance a defect through its resolution lifecycle."
       },
+      "DewPointAnalysis": {
+        "properties": {
+          "ambient_temp_value": {
+            "type": "number",
+            "title": "Ambient Temp Value"
+          },
+          "dew_point_value": {
+            "type": "number",
+            "title": "Dew Point Value"
+          },
+          "dew_point_margin": {
+            "type": "number",
+            "title": "Dew Point Margin"
+          },
+          "temperature_unit": {
+            "type": "string",
+            "title": "Temperature Unit"
+          },
+          "relative_humidity_pct": {
+            "type": "number",
+            "title": "Relative Humidity Pct"
+          },
+          "condensation_risk": {
+            "type": "string",
+            "enum": [
+              "low",
+              "moderate",
+              "high",
+              "critical"
+            ],
+            "title": "Condensation Risk"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ambient_temp_value",
+          "dew_point_value",
+          "dew_point_margin",
+          "temperature_unit",
+          "relative_humidity_pct",
+          "condensation_risk"
+        ],
+        "title": "DewPointAnalysis",
+        "description": "Magnus-Tetens dew point and enclosure condensation risk assessment."
+      },
       "DocumentCreate": {
         "properties": {
           "title_uk": {
@@ -3618,6 +4372,172 @@
         ],
         "title": "EquipmentCreate",
         "description": "Payload to register a new autonomous energy module passport."
+      },
+      "EquipmentHealthReport": {
+        "properties": {
+          "equipment_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Equipment Id"
+          },
+          "serial_number": {
+            "type": "string",
+            "title": "Serial Number"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EquipmentStatus"
+          },
+          "window_hours": {
+            "type": "integer",
+            "title": "Window Hours"
+          },
+          "sample_count": {
+            "type": "integer",
+            "title": "Sample Count"
+          },
+          "health_index": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Health Index"
+          },
+          "risk_level": {
+            "type": "string",
+            "enum": [
+              "healthy",
+              "warning",
+              "critical"
+            ],
+            "title": "Risk Level"
+          },
+          "ema_temperature_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ema Temperature Value"
+          },
+          "temperature_unit": {
+            "type": "string",
+            "title": "Temperature Unit"
+          },
+          "mean_temperature_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Temperature Value"
+          },
+          "std_temperature_c": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Std Temperature C"
+          },
+          "mean_humidity_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Humidity Pct"
+          },
+          "enclosure_breach_count": {
+            "type": "integer",
+            "title": "Enclosure Breach Count"
+          },
+          "open_defects_count": {
+            "type": "integer",
+            "title": "Open Defects Count"
+          },
+          "overdue_tasks_count": {
+            "type": "integer",
+            "title": "Overdue Tasks Count"
+          },
+          "dew_point": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DewPointAnalysis"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "thermal_trend": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ThermalTrendForecast"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "anomalies": {
+            "items": {
+              "$ref": "#/components/schemas/AnomalyPoint"
+            },
+            "type": "array",
+            "title": "Anomalies"
+          },
+          "penalties": {
+            "$ref": "#/components/schemas/HealthPenaltyBreakdown"
+          },
+          "recommendations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Recommendations"
+          },
+          "computed_at_utc": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Computed At Utc"
+          },
+          "computed_at_local": {
+            "type": "string",
+            "title": "Computed At Local"
+          }
+        },
+        "type": "object",
+        "required": [
+          "equipment_id",
+          "serial_number",
+          "status",
+          "window_hours",
+          "sample_count",
+          "health_index",
+          "risk_level",
+          "temperature_unit",
+          "enclosure_breach_count",
+          "open_defects_count",
+          "overdue_tasks_count",
+          "anomalies",
+          "penalties",
+          "recommendations",
+          "computed_at_utc",
+          "computed_at_local"
+        ],
+        "title": "EquipmentHealthReport",
+        "description": "Comprehensive mathematical diagnostics and composite health index for one module."
       },
       "EquipmentResponse": {
         "properties": {
@@ -3891,6 +4811,69 @@
         "title": "EquipmentUpdate",
         "description": "Partial update payload for an existing equipment passport."
       },
+      "FleetSummaryResponse": {
+        "properties": {
+          "total_equipment": {
+            "type": "integer",
+            "title": "Total Equipment"
+          },
+          "status_breakdown": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Status Breakdown"
+          },
+          "average_health_index": {
+            "type": "number",
+            "title": "Average Health Index"
+          },
+          "critical_modules_count": {
+            "type": "integer",
+            "title": "Critical Modules Count"
+          },
+          "warning_modules_count": {
+            "type": "integer",
+            "title": "Warning Modules Count"
+          },
+          "healthy_modules_count": {
+            "type": "integer",
+            "title": "Healthy Modules Count"
+          },
+          "open_defects_total": {
+            "type": "integer",
+            "title": "Open Defects Total"
+          },
+          "critical_or_high_defects": {
+            "type": "integer",
+            "title": "Critical Or High Defects"
+          },
+          "overdue_inspection_tasks": {
+            "type": "integer",
+            "title": "Overdue Inspection Tasks"
+          },
+          "computed_at_utc": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Computed At Utc"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total_equipment",
+          "status_breakdown",
+          "average_health_index",
+          "critical_modules_count",
+          "warning_modules_count",
+          "healthy_modules_count",
+          "open_defects_total",
+          "critical_or_high_defects",
+          "overdue_inspection_tasks",
+          "computed_at_utc"
+        ],
+        "title": "FleetSummaryResponse",
+        "description": "High-level operational KPIs across the entire autonomous energy module fleet."
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -3903,6 +4886,40 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "HealthPenaltyBreakdown": {
+        "properties": {
+          "thermal_penalty": {
+            "type": "number",
+            "title": "Thermal Penalty"
+          },
+          "condensation_penalty": {
+            "type": "number",
+            "title": "Condensation Penalty"
+          },
+          "enclosure_breach_penalty": {
+            "type": "number",
+            "title": "Enclosure Breach Penalty"
+          },
+          "open_defects_penalty": {
+            "type": "number",
+            "title": "Open Defects Penalty"
+          },
+          "overdue_inspections_penalty": {
+            "type": "number",
+            "title": "Overdue Inspections Penalty"
+          }
+        },
+        "type": "object",
+        "required": [
+          "thermal_penalty",
+          "condensation_penalty",
+          "enclosure_breach_penalty",
+          "open_defects_penalty",
+          "overdue_inspections_penalty"
+        ],
+        "title": "HealthPenaltyBreakdown",
+        "description": "Component penalties subtracted from the 100-point Equipment Health Index."
       },
       "HeartbeatRequest": {
         "properties": {
@@ -4802,6 +5819,181 @@
         "title": "ServiceActUpdate",
         "description": "Engineer manual edit of a service act before digital sign-off (MF-19)."
       },
+      "SystemStatsResponse": {
+        "properties": {
+          "app_name": {
+            "type": "string",
+            "title": "App Name"
+          },
+          "app_version": {
+            "type": "string",
+            "title": "App Version"
+          },
+          "database_dialect": {
+            "type": "string",
+            "title": "Database Dialect"
+          },
+          "generated_at_utc": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Generated At Utc"
+          },
+          "users_total": {
+            "type": "integer",
+            "title": "Users Total"
+          },
+          "users_active": {
+            "type": "integer",
+            "title": "Users Active"
+          },
+          "users_by_role": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Users By Role"
+          },
+          "equipment_total": {
+            "type": "integer",
+            "title": "Equipment Total"
+          },
+          "equipment_by_status": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Equipment By Status"
+          },
+          "certificates_total": {
+            "type": "integer",
+            "title": "Certificates Total"
+          },
+          "certificates_by_status": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Certificates By Status"
+          },
+          "telemetry_records_total": {
+            "type": "integer",
+            "title": "Telemetry Records Total"
+          },
+          "telemetry_aggregates_total": {
+            "type": "integer",
+            "title": "Telemetry Aggregates Total"
+          },
+          "inspections_total": {
+            "type": "integer",
+            "title": "Inspections Total"
+          },
+          "defects_open": {
+            "type": "integer",
+            "title": "Defects Open"
+          },
+          "service_acts_signed": {
+            "type": "integer",
+            "title": "Service Acts Signed"
+          },
+          "audit_logs_total": {
+            "type": "integer",
+            "title": "Audit Logs Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "app_name",
+          "app_version",
+          "database_dialect",
+          "generated_at_utc",
+          "users_total",
+          "users_active",
+          "users_by_role",
+          "equipment_total",
+          "equipment_by_status",
+          "certificates_total",
+          "certificates_by_status",
+          "telemetry_records_total",
+          "telemetry_aggregates_total",
+          "inspections_total",
+          "defects_open",
+          "service_acts_signed",
+          "audit_logs_total"
+        ],
+        "title": "SystemStatsResponse",
+        "description": "Comprehensive database entity counts and runtime status for system administrators."
+      },
+      "TelemetryAggregateOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "equipment_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Equipment Id"
+          },
+          "bucket_start_utc": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Bucket Start Utc"
+          },
+          "bucket_start_local": {
+            "type": "string",
+            "title": "Bucket Start Local"
+          },
+          "granularity": {
+            "$ref": "#/components/schemas/AggregationGranularity"
+          },
+          "avg_temp_value": {
+            "type": "number",
+            "title": "Avg Temp Value"
+          },
+          "min_temp_value": {
+            "type": "number",
+            "title": "Min Temp Value"
+          },
+          "max_temp_value": {
+            "type": "number",
+            "title": "Max Temp Value"
+          },
+          "temperature_unit": {
+            "type": "string",
+            "title": "Temperature Unit"
+          },
+          "avg_humidity_pct": {
+            "type": "number",
+            "title": "Avg Humidity Pct"
+          },
+          "breach_count": {
+            "type": "integer",
+            "title": "Breach Count"
+          },
+          "sample_count": {
+            "type": "integer",
+            "title": "Sample Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "equipment_id",
+          "bucket_start_utc",
+          "bucket_start_local",
+          "granularity",
+          "avg_temp_value",
+          "min_temp_value",
+          "max_temp_value",
+          "temperature_unit",
+          "avg_humidity_pct",
+          "breach_count",
+          "sample_count"
+        ],
+        "title": "TelemetryAggregateOut",
+        "description": "Localized pre-computed hourly or daily telemetry aggregate bucket."
+      },
       "TelemetryIngestRequest": {
         "properties": {
           "records": {
@@ -4980,6 +6172,56 @@
         "title": "TelemetryPointOut",
         "description": "Localized telemetry reading formatted according to user unit and timezone preferences."
       },
+      "TelemetryPruneRequest": {
+        "properties": {
+          "retention_days": {
+            "type": "integer",
+            "maximum": 3650.0,
+            "minimum": 1.0,
+            "title": "Retention Days",
+            "default": 90
+          },
+          "dry_run": {
+            "type": "boolean",
+            "title": "Dry Run",
+            "description": "When true, count eligible records without deleting them.",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "TelemetryPruneRequest",
+        "description": "Retention policy parameters for pruning aged raw telemetry records."
+      },
+      "TelemetryPruneResponse": {
+        "properties": {
+          "retention_days": {
+            "type": "integer",
+            "title": "Retention Days"
+          },
+          "cutoff_utc": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Cutoff Utc"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "title": "Dry Run"
+          },
+          "affected_records": {
+            "type": "integer",
+            "title": "Affected Records"
+          }
+        },
+        "type": "object",
+        "required": [
+          "retention_days",
+          "cutoff_utc",
+          "dry_run",
+          "affected_records"
+        ],
+        "title": "TelemetryPruneResponse",
+        "description": "Outcome of a raw telemetry retention pruning operation."
+      },
       "TelemetrySourceMode": {
         "type": "string",
         "enum": [
@@ -4989,6 +6231,71 @@
         ],
         "title": "TelemetrySourceMode",
         "description": "Origin path of incoming IoT telemetry records."
+      },
+      "ThermalTrendForecast": {
+        "properties": {
+          "sample_count": {
+            "type": "integer",
+            "title": "Sample Count"
+          },
+          "slope_c_per_hour": {
+            "type": "number",
+            "title": "Slope C Per Hour"
+          },
+          "intercept_c": {
+            "type": "number",
+            "title": "Intercept C"
+          },
+          "r_squared": {
+            "type": "number",
+            "title": "R Squared"
+          },
+          "trend_direction": {
+            "type": "string",
+            "enum": [
+              "heating",
+              "cooling",
+              "stable"
+            ],
+            "title": "Trend Direction"
+          },
+          "hours_to_threshold": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hours To Threshold"
+          },
+          "threshold_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "max_temp",
+                  "min_temp"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Threshold Type"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sample_count",
+          "slope_c_per_hour",
+          "intercept_c",
+          "r_squared",
+          "trend_direction"
+        ],
+        "title": "ThermalTrendForecast",
+        "description": "Ordinary Least Squares (OLS) linear thermal trend and threshold forecast."
       },
       "TokenResponse": {
         "properties": {
@@ -5205,6 +6512,50 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "WatchdogRequest": {
+        "properties": {
+          "heartbeat_timeout_minutes": {
+            "type": "integer",
+            "maximum": 10080.0,
+            "minimum": 1.0,
+            "title": "Heartbeat Timeout Minutes",
+            "default": 15
+          }
+        },
+        "type": "object",
+        "title": "WatchdogRequest",
+        "description": "Configuration for the fleet heartbeat and overdue inspection SLA watchdog."
+      },
+      "WatchdogRunResponse": {
+        "properties": {
+          "executed_at_utc": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Executed At Utc"
+          },
+          "heartbeat_timeout_minutes": {
+            "type": "integer",
+            "title": "Heartbeat Timeout Minutes"
+          },
+          "equipment_marked_offline": {
+            "type": "integer",
+            "title": "Equipment Marked Offline"
+          },
+          "tasks_marked_overdue": {
+            "type": "integer",
+            "title": "Tasks Marked Overdue"
+          }
+        },
+        "type": "object",
+        "required": [
+          "executed_at_utc",
+          "heartbeat_timeout_minutes",
+          "equipment_marked_offline",
+          "tasks_marked_overdue"
+        ],
+        "title": "WatchdogRunResponse",
+        "description": "Outcome of an automated fleet SLA watchdog sweep."
       }
     },
     "securitySchemes": {

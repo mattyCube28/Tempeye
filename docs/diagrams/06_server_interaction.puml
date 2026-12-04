@@ -1,0 +1,47 @@
+@startuml TempEye_Server_Interaction
+title UML-діаграма взаємодії (послідовності) серверної частини TempEye\n(Діагностика індексу здоров'я EHI та адміністративний аудит/бекап)
+
+actor "Інженер /\nАдміністратор" as User
+participant "FastAPI Router\n(/analytics, /admin)" as Router
+participant "Security\n(JWT + RBAC)" as Sec
+participant "AnalyticsService" as Analytics
+participant "AdminService" as Admin
+database "PostgreSQL 16\n(SQLAlchemy Async)" as DB
+
+== Сценарій 1: Математична діагностика та індекс здоров'я (EHI) ==
+User -> Router : GET /api/v1/analytics/equipment/{id}/health\n(Bearer JWT, Accept-Language: uk)
+Router -> Sec : get_current_user(token)
+Sec -> DB : SELECT user WHERE id = sub
+DB --> Sec : User (role, unit_system, timezone)
+Sec --> Router : current_user
+Router -> Analytics : evaluate_equipment_health(equipment, window_hours)
+Analytics -> DB : SELECT telemetry_records, defects, inspection_tasks
+DB --> Analytics : TimeSeries + Defects + Tasks
+Analytics -> Analytics : calculate_dew_point_c() [Magnus-Tetens]
+Analytics -> Analytics : compute_ema() & Z-score anomaly detection
+Analytics -> Analytics : compute_ols_thermal_trend() [OLS]
+Analytics -> Analytics : Compute EHI = 100 - sum(penalties)
+Analytics --> Router : EquipmentHealthReport (localized uk/en, °C/°F)
+Router --> User : HTTP 200 OK (JSON Diagnostics)
+
+== Сценарій 2: Адміністрування (SLA Watchdog та SHA-256 Backup) ==
+User -> Router : POST /api/v1/admin/maintenance/run-watchdog\n(Bearer JWT)
+Router -> Sec : require_roles(UserRole.ADMIN)
+Sec --> Router : admin_user (RBAC OK)
+Router -> Admin : run_fleet_watchdog(timeout_min, admin_id)
+Admin -> DB : UPDATE equipment SET status='OFFLINE'\nWHERE last_heartbeat_at < cutoff
+Admin -> DB : UPDATE inspection_tasks SET status='OVERDUE'\nWHERE due_at < now
+Admin -> DB : INSERT INTO audit_logs (system.watchdog_executed)
+DB --> Admin : Commit OK
+Admin --> Router : WatchdogRunResponse
+Router --> User : HTTP 200 OK
+
+User -> Router : POST /api/v1/admin/backup (Bearer JWT)
+Router -> Admin : create_json_backup(admin_id)
+Admin -> DB : SELECT users, equipment, templates, certs, aggregates
+DB --> Admin : Dataset
+Admin -> Admin : Compute canonical JSON + SHA-256 checksum
+Admin -> DB : INSERT INTO audit_logs (system.backup_created)
+Admin --> Router : BackupSnapshotResponse (checksum + payload)
+Router --> User : HTTP 200 OK (Verified Snapshot)
+@enduml

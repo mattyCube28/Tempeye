@@ -1,0 +1,924 @@
+Міністерство освіти і науки України
+Харківський національний університет радіоелектроніки
+Кафедра ПІ
+
+Звіт з лабораторної роботи №3
+з дисципліни «Аналіз та рефакторинг коду програмного забезпечення»
+на тему: «Розробка бізнес-логіки та функцій адміністрування серверної частини програмної системи»
+
+Виконав:
+ст. гр. ПЗПІ-24-2
+Єрьоменко М.
+
+Перевірив:
+Асист. каф. ПІ
+Дашенков Д. С.
+
+Харків 2026
+
+3 РОЗРОБКА БІЗНЕС-ЛОГІКИ ТА ФУНКЦІЙ АДМІНІСТРУВАННЯ СЕРВЕРНОЇ ЧАСТИНИ ПРОГРАМНОЇ СИСТЕМИ
+3.1 Мета роботи
+Метою лабораторної роботи №3 є проєктування, математичне обґрунтування та програмна реалізація шару бізнес-логіки й функцій адміністрування серверної частини програмної системи моніторингу автономних енергомодулів TempEye, перевірка коректності роботи серверної частини за допомогою автоматизованих модульних та інтеграційних тестів, побудова UML-діаграм діяльності та взаємодії, а також оновлення програмного коду й звітної документації у репозиторії GitHub.
+3.2 Хід виконання роботи
+3.2.1 Інженерні рішення та математичні методи бізнес-логіки серверної частини
+У межах розширення серверної частини TempEye (Python 3.12, FastAPI, асинхронний SQLAlchemy 2.0, PostgreSQL 16) запроваджено окремий сервісний шар (app/services/), що ізолює предметну бізнес-логіку та математичні розрахунки від HTTP-маршрутизаторів (app/api/v1/) і шару доступу до даних (app/repositories/). Модуль бізнес-логіки app/services/analytics_service.py (клас AnalyticsService) реалізує комплексний аналіз телеметрії автономних енергомодулів, прогнозування теплових аварій, детекцію аномалій, ідемпотентну часову агрегацію та обчислення композитного індексу здоров'я обладнання Equipment Health Index (EHI).
+У бізнес-логіці серверної частини застосовано п'ять взаємопов'язаних математичних методів обробки даних (табл. 3.1):
+— Розрахунок точки роси за формулою Магнуса–Тетенса (коефіцієнти Альдухова–Ескріджа b = 17.625, c = 243.04 °C для діапазону −40…+50 °C): γ(T, RH) = ln(RH / 100) + (b · T) / (c + T), Td = (c · γ) / (b − γ). За запасом температури до точки роси ΔT = T − Td система класифікує ризик конденсації вологи всередині герметичного корпусу енергомодуля: critical (ΔT ≤ 2 °C), high (ΔT ≤ 5 °C), moderate (ΔT ≤ 10 °C) або low (ΔT > 10 °C).
+— Експоненціальне ковзне середнє (EMA) із параметром згладжування α = 0.3: EMA_t = α · x_t + (1 − α) · EMA_{t−1}. Метод усуває високочастотний шум датчиків DHT22 та формує стійку оцінку поточного теплового стану модуля.
+— Статистична детекція викидів за Z-оцінкою (Z-score): для вибірки з n ≥ 3 вимірювань обчислюються вибіркове середнє μ та незміщене стандартне відхилення σ (з корекцією Бесселя n − 1). Точки, для яких |z_i| = |(x_i − μ) / σ| ≥ z_threshold (за замовчуванням 2.0), фіксуються як статистичні аномалії температури або вологості з локалізованими часовими мітками.
+— Лінійна регресія методом найменших квадратів (МНК / OLS) для прогнозування теплового дрейфу T(t) = β_0 + β_1 · t, де t — час у годинах від початку аналітичного вікна. Нахил β_1 = S_xy / S_xx визначає швидкість нагрівання або охолодження (°C/год), а коефіцієнт детермінації R² = 1 − SS_res / SS_tot оцінює достовірність тренду. При |β_1| > 0.05 °C/год обчислюється прогнозний час (у годинах) до досягнення критичних паспортних меж temp_max_c або temp_min_c.
+— Композитний індекс здоров'я обладнання EHI ∈ [0; 100]: розраховується за штрафною моделлю EHI = max(0, 100 − (P_thermal + P_cond + P_breach + P_defects + P_overdue)), де P_thermal ≤ 30 (частка виходів за паспортні пороги), P_cond ∈ {0, 5, 12, 20} (ризик конденсації), P_breach ≤ 25 (12.5 за кожне відкриття корпусу), P_defects ≤ 35 (ваги відкритих дефектів: LOW=3, MEDIUM=8, HIGH=15, CRITICAL=25) та P_overdue ≤ 15 (7.5 за кожну прострочену інспекцію). На основі EHI присвоюється рівень ризику (healthy ≥ 80, warning ≥ 50, critical < 50) та формуються локалізовані (uk/en) інженерні рекомендації з автоматичною конвертацією температур у °C або °F.
+— Ідемпотентна агрегація часових рядів (compute_and_store_aggregates): сирі записи telemetry_records групуються у погодинні (hourly) або добові (daily) інтервали та зберігаються через upsert у таблицю telemetry_aggregates (середня, мінімальна, максимальна температура, середня вологість, кількість відкриттів корпусу та кількість вимірювань). Метод get_fleet_summary агрегує KPI по всьому парку енергомодулів.
+Таблиця 3.1 — Математичні методи та аналітичні ендпоїнти бізнес-логіки
+
+Ендпоїнт / Метод | Доступ (RBAC) | Математична модель / Призначення
+GET /api/v1/analytics/equipment/{id}/health | observer, engineer, admin | Точка роси Магнуса–Тетенса, EMA (α=0.3), Z-score аномалії, МНК-тренд (OLS), композитний EHI ∈ [0; 100], локалізація uk/en та °C/°F.
+POST /api/v1/analytics/equipment/{id}/aggregate | engineer, admin | Ідемпотентний upsert погодинних або добових агрегатів у таблицю telemetry_aggregates.
+GET /api/v1/analytics/equipment/{id}/aggregates | observer, engineer, admin | Вибірка попередньо обчислених часових агрегатів у системі одиниць і часовому поясі користувача.
+GET /api/v1/analytics/fleet-summary | observer, engineer, admin | Зведені KPI по всьому парку обладнання: середній EHI, розподіл за статусами, критичні дефекти, прострочені огляди.
+
+3.2.2 Інженерні рішення функцій адміністрування серверної частини
+Для привілейованого супроводу та експлуатації серверної частини розроблено сервіс AdminService (app/services/admin_service.py) та REST-маршрутизатор app/api/v1/admin.py. Усі шість адміністративних ендпоїнтів захищені залежністю FastAPI Depends(require_roles(UserRole.ADMIN)), що гарантує повернення HTTP 403 Forbidden для ролей observer та engineer. Кожна модифікуюча або критична адміністративна дія автоматично фіксується у незмінному журналі аудиту audit_logs із зазначенням ідентифікатора адміністратора, IP-адреси та параметрів операції (табл. 3.2).
+Реалізовано такі ключові функції адміністрування: 1) оперативна діагностика стану сервера та бази даних (кількість сутностей у розрізі ролей і статусів, діалект БД); 2) формування детермінованого логічного резервного копіювання (JSON-знімок основних таблиць із виключенням секретних хешів паролів і ключів IoT) з обчисленням контрольної суми SHA-256 для перевірки цілісності; 3) політика ретенції телеметрії з режимом безпечного попереднього перегляду (dry_run=true) перед видаленням застарілих сирих записів; 4) автоматичне переведення прострочених IoT-сертифікатів зі статусу ACTIVE у EXPIRED; 5) запуск SLA-watchdog для переведення модулів із втраченим heartbeat у статус OFFLINE та ескалації прострочених планових оглядів у статус OVERDUE; 6) експорт незмінного журналу аудиту у формат UTF-8 CSV для інтеграції із SIEM-системами та комплаєнс-перевірок.
+Таблиця 3.2 — Ендпоїнти адміністрування серверної частини (RBAC: admin)
+
+Ендпоїнт | Подія аудиту | Функціональне призначення
+GET /api/v1/admin/stats | — (read-only) | Збір статистики БД (користувачі, паспорти, сертифікати, телеметрія, дефекти, підписані акти, логи).
+POST /api/v1/admin/backup | system.backup_created | Логічний JSON-бекап без секретів із канонічною серіалізацією та контрольною сумою SHA-256.
+POST /api/v1/admin/maintenance/prune-telemetry | system.telemetry_pruned | Очищення застарілих записів telemetry_records за retention_days із підтримкою режиму dry_run.
+POST /api/v1/admin/maintenance/sweep-certificates | system.certificates_swept | Автоматичний перехід прострочених сертифікатів IoT зі статусу ACTIVE у EXPIRED.
+POST /api/v1/admin/maintenance/run-watchdog | system.watchdog_executed | SLA-watchdog: застарілий heartbeat → OFFLINE; прострочені завдання оглядів → OVERDUE.
+GET /api/v1/admin/audit-logs/export | — (read-only) | Експорт відфільтрованого журналу audit_logs у UTF-8 CSV (Content-Disposition: attachment).
+
+3.2.3 UML-діаграми діяльності та взаємодії серверної частини
+Для візуалізації потоку керування, паралельних обчислень математичних метрик і розмежування відповідальності між підсистемами побудовано UML-діаграму діяльності з доріжками відповідальності (swimlanes): «IoT / Клієнт», «FastAPI API Gateway & Security», «Business Logic (AnalyticsService)» та «Server Administration (AdminService)» (рис. 3.1). Вихідний код діаграми збережено у файлі docs/diagrams/05_server_activity.puml.
+
+Рисунок 3.1 — UML-діаграма діяльності серверної частини системи TempEye
+Для деталізації послідовності обміну повідомленнями між клієнтом, маршрутизаторами FastAPI, модулем безпеки (JWT + RBAC), сервісами AnalyticsService і AdminService та СКБД PostgreSQL 16 побудовано UML-діаграму взаємодії (послідовності) (рис. 3.2; вихідний код у docs/diagrams/06_server_interaction.puml). Діаграма охоплює два ключові сценарії: математичну діагностику індексу здоров'я EHI та виконання адміністративних операцій SLA-watchdog і SHA-256 резервного копіювання.
+
+Рисунок 3.2 — UML-діаграма взаємодії (послідовності) серверної частини системи TempEye
+3.2.4 Перевірка роботи серверної частини та результати тестування
+Для перевірки коректності бізнес-логіки та функцій адміністрування розроблено набір автоматизованих модульних та інтеграційних тестів у файлі tests/test_business_logic_and_admin.py. Тестування охоплює: точність обчислення точки роси Магнуса–Тетенса та класифікацію ризику конденсації; коректність EMA та лінійної регресії МНК (нахил, R², прогноз часу до порогу); інтеграційну перевірку діагностики EHI (включно з Z-score аномаліями, локалізацією uk/en, конвертацією одиниць °C/°F), погодинної агрегації та зведення парку; перевірку всіх шести адміністративних ендпоїнтів (статистика, SHA-256 бекап, dry-run і фактичне очищення телеметрії, sweep прострочених сертифікатів, SLA-watchdog, CSV-експорт аудиту) і суворого контролю доступу RBAC (HTTP 403 для не-адміністраторів). Також оновлено специфікацію docs/openapi.json (45 маршрутів OpenAPI 3.1.0) та виконано статичний аналіз ruff.
+$ ruff check app tests alembic
+All checks passed!
+
+$ pytest -v
+============================= test session starts =============================
+platform win32 -- Python 3.12.6, pytest-9.2.0, pluggy-1.7.0
+plugins: anyio-4.16.0, asyncio-1.5.0
+collected 8 items
+
+tests/test_api_workflows.py::test_health_and_localized_errors PASSED     [ 12%]
+tests/test_api_workflows.py::test_full_tempeye_api_workflow PASSED       [ 25%]
+tests/test_business_logic_and_admin.py::test_magnus_tetens_dew_point_and_condensation_risk PASSED [ 37%]
+tests/test_business_logic_and_admin.py::test_ema_and_ols_thermal_trend_forecast PASSED [ 50%]
+tests/test_business_logic_and_admin.py::test_analytics_health_aggregation_and_fleet_summary PASSED [ 62%]
+tests/test_business_logic_and_admin.py::test_admin_operations_and_rbac_enforcement PASSED [ 75%]
+tests/test_db_repositories.py::test_user_repository_crud PASSED          [ 87%]
+tests/test_db_repositories.py::test_telemetry_repository_idempotent_batch PASSED [100%]
+============================== 8 passed in 5.60s ==============================
+3.3 Висновки
+У ході виконання лабораторної роботи №3 розроблено та програмно реалізовано шар бізнес-логіки й функції адміністрування серверної частини програмної системи TempEye. У модулі бізнес-логіки реалізовано математичні методи обробки IoT-телеметрії (точку роси Магнуса–Тетенса, експоненціальне згладжування EMA, статистичну детекцію викидів Z-score, лінійну регресію МНК для прогнозування теплового дрейфу, композитний індекс здоров'я EHI та ідемпотентну часову агрегацію). У модулі адміністрування реалізовано збір статистики БД, SHA-256 резервне копіювання, очищення застарілої телеметрії з підтримкою dry-run, обробку прострочених IoT-сертифікатів, SLA-watchdog та CSV-експорт журналу аудиту з розмежуванням доступу RBAC. Побудовано UML-діаграми діяльності та взаємодії, перевірено коректність роботи серверної частини (усі 8 тестів pytest і перевірка ruff успішно пройдені), а результати завантажено до гілки main репозиторію GitHub.
+
+ДОДАТОК А
+Фрагменти програмного коду бізнес-логіки (математичних методів обробки даних) серверної частини програмної системи TempEye.
+Лістинг А.1 — Математичні методи обробки телеметрії: точка роси Магнуса–Тетенса, EMA, Z-score та МНК-регресія теплового тренду (app/services/analytics_service.py, рядки 118–238):
+118 def calculate_dew_point_c(temp_c: float, relative_humidity_pct: float) -> float:
+119     """
+120     Compute dew point temperature (°C) using the Magnus-Tetens approximation.
+121 
+122     Clamps relative humidity to [1.0, 100.0] to avoid domain errors in ln(RH/100).
+123     """
+124     rh = max(1.0, min(100.0, relative_humidity_pct))
+125     gamma = math.log(rh / 100.0) + (MAGNUS_B * temp_c) / (MAGNUS_C + temp_c)
+126     dew_point = (MAGNUS_C * gamma) / (MAGNUS_B - gamma)
+127     return round(dew_point, 2)
+128 
+129 
+130 def classify_condensation_risk(margin_c: float) -> CondensationRiskLevel:
+131     """Classify enclosure moisture condensation risk by dew point margin (T - Td)."""
+132     if margin_c <= 2.0:
+133         return "critical"
+134     if margin_c <= 5.0:
+135         return "high"
+136     if margin_c <= 10.0:
+137         return "moderate"
+138     return "low"
+139 
+140 
+141 def compute_ema(values: list[float], alpha: float = 0.3) -> float | None:
+142     """Compute Exponential Moving Average (EMA) over a chronologically ordered series."""
+143     if not values:
+144         return None
+145     ema = values[0]
+146     for val in values[1:]:
+147         ema = alpha * val + (1.0 - alpha) * ema
+148     return round(ema, 3)
+149 
+150 
+151 def compute_mean_std(values: list[float]) -> tuple[float, float]:
+152     """Compute arithmetic mean and sample standard deviation for a numeric series."""
+153     n = len(values)
+154     if n == 0:
+155         return 0.0, 0.0
+156     mean_val = sum(values) / n
+157     if n < 2:
+158         return round(mean_val, 3), 0.0
+159     variance = sum((v - mean_val) ** 2 for v in values) / (n - 1)
+160     return round(mean_val, 3), round(math.sqrt(variance), 3)
+161 
+162 
+163 def compute_ols_thermal_trend(
+164     points: list[tuple[datetime, float]],
+165     temp_min_c: float,
+166     temp_max_c: float,
+167 ) -> ThermalTrendForecast | None:
+168     """
+169     Fit Ordinary Least Squares linear regression T(t) = beta_0 + beta_1 * t.
+170 
+171     Time t is measured in hours elapsed since the first sample in the window.
+172     Returns slope (°C/h), intercept, R^2, trend direction, and hours to nearest limit.
+173     """
+174     n = len(points)
+175     if n < 2:
+176         return None
+177 
+178     t0 = points[0][0]
+179     xs = [(ts - t0).total_seconds() / 3600.0 for ts, _ in points]
+180     ys = [temp for _, temp in points]
+181 
+182     x_mean = sum(xs) / n
+183     y_mean = sum(ys) / n
+184     s_xx = sum((x - x_mean) ** 2 for x in xs)
+185     if s_xx < 1e-9:
+186         return ThermalTrendForecast(
+187             sample_count=n,
+188             slope_c_per_hour=0.0,
+189             intercept_c=round(y_mean, 3),
+190             r_squared=0.0,
+191             trend_direction="stable",
+192             hours_to_threshold=None,
+193             threshold_type=None,
+194         )
+195 
+196     s_xy = sum((x - x_mean) * (y - y_mean) for x, y in zip(xs, ys, strict=True))
+197     slope = s_xy / s_xx
+198     intercept = y_mean - slope * x_mean
+199 
+200     ss_tot = sum((y - y_mean) ** 2 for y in ys)
+201     ss_res = sum((y - (intercept + slope * x)) ** 2 for x, y in zip(xs, ys, strict=True))
+202     r_squared = 1.0 - (ss_res / ss_tot) if ss_tot > 1e-9 else 0.0
+203     r_squared = max(0.0, min(1.0, r_squared))
+204 
+205     # Threshold forecasting based on the latest observation
+206     latest_temp = ys[-1]
+207     hours_to_threshold: float | None = None
+208     threshold_type: str | None = None
+209 
+210     if slope > 0.05:
+211         direction = "heating"
+212         if latest_temp < temp_max_c:
+213             hours_to_threshold = round((temp_max_c - latest_temp) / slope, 2)
+214             threshold_type = "max_temp"
+215         else:
+216             hours_to_threshold = 0.0
+217             threshold_type = "max_temp"
+218     elif slope < -0.05:
+219         direction = "cooling"
+220         if latest_temp > temp_min_c:
+221             hours_to_threshold = round((temp_min_c - latest_temp) / slope, 2)
+222             threshold_type = "min_temp"
+223         else:
+224             hours_to_threshold = 0.0
+225             threshold_type = "min_temp"
+226     else:
+227         direction = "stable"
+228 
+229     return ThermalTrendForecast(
+230         sample_count=n,
+231         slope_c_per_hour=round(slope, 4),
+232         intercept_c=round(intercept, 3),
+233         r_squared=round(r_squared, 4),
+234         trend_direction=direction,
+235         hours_to_threshold=hours_to_threshold,
+236         threshold_type=threshold_type,
+237     )
+238 
+Лістинг А.2 — Розрахунок композитного індексу здоров'я EHI та Z-score детекція аномалій (app/services/analytics_service.py, рядки 324–448):
+324         # 4. Magnus-Tetens Dew Point on the latest telemetry reading
+325         dew_point_info: DewPointAnalysis | None = None
+326         condensation_penalty = 0.0
+327         if records:
+328             latest = records[-1]
+329             dp_c = calculate_dew_point_c(latest.temperature_c, latest.humidity_pct)
+330             margin_c = round(latest.temperature_c - dp_c, 2)
+331             cond_risk = classify_condensation_risk(margin_c)
+332             amb_disp, disp_unit = convert_temperature(latest.temperature_c, unit_system)
+333             dp_disp, _ = convert_temperature(dp_c, unit_system)
+334             margin_disp = round(amb_disp - dp_disp, 2)
+335             dew_point_info = DewPointAnalysis(
+336                 ambient_temp_value=amb_disp,
+337                 dew_point_value=dp_disp,
+338                 dew_point_margin=margin_disp,
+339                 temperature_unit=disp_unit,
+340                 relative_humidity_pct=round(latest.humidity_pct, 2),
+341                 condensation_risk=cond_risk,
+342             )
+343             condensation_penalty = {
+344                 "low": 0.0,
+345                 "moderate": 5.0,
+346                 "high": 12.0,
+347                 "critical": 20.0,
+348             }[cond_risk]
+349 
+350         # 5. OLS Thermal Trend Forecast
+351         ols_points = [(_as_utc(r.recorded_at), r.temperature_c) for r in records]
+352         thermal_trend = compute_ols_thermal_trend(
+353             ols_points, equipment.temp_min_c, equipment.temp_max_c
+354         )
+355 
+356         # 6. Z-Score Statistical Anomaly Detection
+357         anomalies: list[AnomalyPoint] = []
+358         if len(records) >= 3:
+359             for r in records:
+360                 if std_temp_c and std_temp_c > 1e-6 and mean_temp_c is not None:
+361                     z_t = (r.temperature_c - mean_temp_c) / std_temp_c
+362                     if abs(z_t) >= z_threshold:
+363                         t_disp, t_unit = convert_temperature(r.temperature_c, unit_system)
+364                         anomalies.append(
+365                             AnomalyPoint(
+366                                 record_id=r.id,
+367                                 recorded_at_utc=_as_utc(r.recorded_at),
+368                                 recorded_at_local=format_timestamp(r.recorded_at, timezone_name)
+369                                 or "",
+370                                 metric="temperature",
+371                                 value=t_disp,
+372                                 unit=t_unit,
+373                                 z_score=round(z_t, 3),
+374                             )
+375                         )
+376                 if std_hum and std_hum > 1e-6 and mean_hum is not None:
+377                     z_h = (r.humidity_pct - mean_hum) / std_hum
+378                     if abs(z_h) >= z_threshold:
+379                         anomalies.append(
+380                             AnomalyPoint(
+381                                 record_id=r.id,
+382                                 recorded_at_utc=_as_utc(r.recorded_at),
+383                                 recorded_at_local=format_timestamp(r.recorded_at, timezone_name)
+384                                 or "",
+385                                 metric="humidity",
+386                                 value=round(r.humidity_pct, 2),
+387                                 unit="%",
+388                                 z_score=round(z_h, 3),
+389                             )
+390                         )
+391 
+392         # 7. Composite Equipment Health Index (EHI) penalties
+393         thermal_exceed_count = sum(
+394             1
+395             for r in records
+396             if r.temperature_c > equipment.temp_max_c
+397             or r.temperature_c < equipment.temp_min_c
+398             or r.humidity_pct > equipment.humidity_max_pct
+399         )
+400         thermal_ratio = (thermal_exceed_count / len(records)) if records else 0.0
+401         thermal_penalty = round(min(30.0, thermal_ratio * 30.0), 2)
+402 
+403         enclosure_penalty = round(min(25.0, breach_count * 12.5), 2)
+404         defects_penalty = round(
+405             min(35.0, sum(DEFECT_SEVERITY_WEIGHTS[d.severity] for d in open_defects)), 2
+406         )
+407         overdue_penalty = round(min(15.0, overdue_count * 7.5), 2)
+408 
+409         total_penalty = (
+410             thermal_penalty
+411             + condensation_penalty
+412             + enclosure_penalty
+413             + defects_penalty
+414             + overdue_penalty
+415         )
+416         health_index = round(max(0.0, 100.0 - total_penalty), 2)
+417 
+418         if health_index >= 80.0:
+419             risk_level: HealthRiskLevel = "healthy"
+420         elif health_index >= 50.0:
+421             risk_level = "warning"
+422         else:
+423             risk_level = "critical"
+424 
+425         # 8. Localized actionable recommendations
+426         locale = "en" if lang == "en" else "uk"
+427         rec_map = RECOMMENDATIONS_I18N[locale]
+428         recommendations: list[str] = []
+429         if thermal_penalty > 0:
+430             recommendations.append(rec_map["thermal_exceed"])
+431         if dew_point_info and dew_point_info.condensation_risk in ("high", "critical"):
+432             recommendations.append(rec_map["condensation"])
+433         if breach_count > 0:
+434             recommendations.append(rec_map["breach"])
+435         if open_defects:
+436             recommendations.append(rec_map["defects"])
+437         if overdue_count > 0:
+438             recommendations.append(rec_map["overdue"])
+439         if (
+440             thermal_trend
+441             and thermal_trend.trend_direction == "heating"
+442             and thermal_trend.hours_to_threshold is not None
+443             and thermal_trend.hours_to_threshold <= 12.0
+444         ):
+445             recommendations.append(rec_map["heating_forecast"])
+446         if not recommendations:
+447             recommendations.append(rec_map["healthy"])
+448 
+Лістинг А.3 — Маршрутизатор бізнес-логіки та аналітики (app/api/v1/analytics.py):
+  1 """Business logic REST endpoints for mathematical telemetry analytics and health scoring."""
+  2 
+  3 import uuid
+  4 
+  5 from fastapi import APIRouter, Depends, Query, Request, status
+  6 from sqlalchemy.ext.asyncio import AsyncSession
+  7 
+  8 from app.core.database import get_db
+  9 from app.core.exceptions import NotFoundError
+ 10 from app.core.i18n import convert_temperature, format_timestamp, resolve_language
+ 11 from app.core.security import get_current_user, require_roles
+ 12 from app.models.enums import AggregationGranularity, UserRole
+ 13 from app.models.user import User
+ 14 from app.repositories import EquipmentRepository
+ 15 from app.schemas.analytics import (
+ 16     AggregateRequest,
+ 17     AggregateRunResponse,
+ 18     EquipmentHealthReport,
+ 19     FleetSummaryResponse,
+ 20     TelemetryAggregateOut,
+ 21 )
+ 22 from app.services.analytics_service import AnalyticsService
+ 23 
+ 24 router = APIRouter(prefix="/analytics", tags=["Business Logic & Analytics"])
+ 25 
+ 26 
+ 27 @router.get(
+ 28     "/equipment/{equipment_id}/health",
+ 29     response_model=EquipmentHealthReport,
+ 30     summary="Compute Composite Equipment Health Index, Dew Point, OLS Trend & Z-Score Anomalies",
+ 31 )
+ 32 async def get_equipment_health(
+ 33     equipment_id: uuid.UUID,
+ 34     request: Request,
+ 35     window_hours: int = Query(default=24, ge=1, le=720),
+ 36     z_threshold: float = Query(default=2.0, ge=1.0, le=5.0),
+ 37     current_user: User = Depends(get_current_user),
+ 38     db: AsyncSession = Depends(get_db),
+ 39 ) -> EquipmentHealthReport:
+ 40     """Run mathematical diagnostics on an autonomous energy module's recent telemetry & state."""
+ 41     eq_repo = EquipmentRepository(db)
+ 42     equipment = await eq_repo.get_by_id(equipment_id)
+ 43     if equipment is None:
+ 44         raise NotFoundError("equipment.not_found")
+ 45 
+ 46     lang = resolve_language(
+ 47         request.headers.get("accept-language"),
+ 48         default=current_user.preferred_language.value,
+ 49     )
+ 50     service = AnalyticsService(db)
+ 51     return await service.evaluate_equipment_health(
+ 52         equipment=equipment,
+ 53         window_hours=window_hours,
+ 54         z_threshold=z_threshold,
+ 55         unit_system=current_user.preferred_unit_system.value,
+ 56         timezone_name=current_user.timezone,
+ 57         lang=lang,
+ 58     )
+ 59 
+ 60 
+ 61 @router.post(
+ 62     "/equipment/{equipment_id}/aggregate",
+ 63     response_model=AggregateRunResponse,
+ 64     status_code=status.HTTP_200_OK,
+ 65     summary="Aggregate raw telemetry into hourly or daily time buckets (Admin / Engineer)",
+ 66 )
+ 67 async def aggregate_equipment_telemetry(
+ 68     equipment_id: uuid.UUID,
+ 69     payload: AggregateRequest,
+ 70     _: User = Depends(require_roles(UserRole.ADMIN, UserRole.ENGINEER)),
+ 71     db: AsyncSession = Depends(get_db),
+ 72 ) -> AggregateRunResponse:
+ 73     """Compute and upsert pre-aggregated telemetry metrics into telemetry_aggregates."""
+ 74     eq_repo = EquipmentRepository(db)
+ 75     if await eq_repo.get_by_id(equipment_id) is None:
+ 76         raise NotFoundError("equipment.not_found")
+ 77 
+ 78     service = AnalyticsService(db)
+ 79     return await service.compute_and_store_aggregates(
+ 80         equipment_id=equipment_id,
+ 81         granularity=payload.granularity,
+ 82         start_time=payload.start_time,
+ 83         end_time=payload.end_time,
+ 84     )
+ 85 
+ 86 
+ 87 @router.get(
+ 88     "/equipment/{equipment_id}/aggregates",
+ 89     response_model=list[TelemetryAggregateOut],
+ 90     summary="Query pre-computed hourly/daily telemetry aggregates in user units and timezone",
+ 91 )
+ 92 async def list_equipment_aggregates(
+ 93     equipment_id: uuid.UUID,
+ 94     granularity: AggregationGranularity | None = Query(default=None),
+ 95     limit: int = Query(default=100, ge=1, le=500),
+ 96     current_user: User = Depends(get_current_user),
+ 97     db: AsyncSession = Depends(get_db),
+ 98 ) -> list[TelemetryAggregateOut]:
+ 99     """Retrieve pre-computed telemetry aggregates localized for the requesting user."""
+100     eq_repo = EquipmentRepository(db)
+101     if await eq_repo.get_by_id(equipment_id) is None:
+102         raise NotFoundError("equipment.not_found")
+103 
+104     service = AnalyticsService(db)
+105     rows = await service.get_aggregates(
+106         equipment_id=equipment_id, granularity=granularity, limit=limit
+107     )
+108     unit_sys = current_user.preferred_unit_system.value
+109     tz_name = current_user.timezone
+110 
+111     output: list[TelemetryAggregateOut] = []
+112     for row in rows:
+113         avg_val, unit = convert_temperature(row.avg_temp_c, unit_sys)
+114         min_val, _ = convert_temperature(row.min_temp_c, unit_sys)
+115         max_val, _ = convert_temperature(row.max_temp_c, unit_sys)
+116         output.append(
+117             TelemetryAggregateOut(
+118                 id=row.id,
+119                 equipment_id=row.equipment_id,
+120                 bucket_start_utc=row.bucket_start,
+121                 bucket_start_local=format_timestamp(row.bucket_start, tz_name) or "",
+122                 granularity=row.granularity,
+123                 avg_temp_value=avg_val,
+124                 min_temp_value=min_val,
+125                 max_temp_value=max_val,
+126                 temperature_unit=unit,
+127                 avg_humidity_pct=row.avg_humidity_pct,
+128                 breach_count=row.breach_count,
+129                 sample_count=row.sample_count,
+130             )
+131         )
+132     return output
+133 
+134 
+135 @router.get(
+136     "/fleet-summary",
+137     response_model=FleetSummaryResponse,
+138     summary="Retrieve fleet-wide KPI overview and average Equipment Health Index",
+139 )
+140 async def get_fleet_summary(
+141     window_hours: int = Query(default=24, ge=1, le=720),
+142     _: User = Depends(get_current_user),
+143     db: AsyncSession = Depends(get_db),
+144 ) -> FleetSummaryResponse:
+145     """Return aggregated health, defect, and inspection SLA KPIs across all modules."""
+146     service = AnalyticsService(db)
+147     return await service.get_fleet_summary(window_hours=window_hours)
+
+ДОДАТОК Б
+Фрагменти програмного коду функцій адміністрування серверної частини програмної системи TempEye.
+Лістинг Б.1 — Сервіс адміністрування: ретенція телеметрії, sweep сертифікатів, SLA-watchdog, SHA-256 бекап та CSV-експорт аудиту (app/services/admin_service.py, рядки 128–430):
+128     async def prune_old_telemetry(
+129         self,
+130         retention_days: int,
+131         dry_run: bool,
+132         actor_user_id: uuid.UUID,
+133         ip_address: str | None = None,
+134     ) -> TelemetryPruneResponse:
+135         """Delete (or preview deletion of) raw telemetry records older than retention_days."""
+136         cutoff = datetime.now(UTC) - timedelta(days=retention_days)
+137         count_stmt = (
+138             select(func.count())
+139             .select_from(TelemetryRecord)
+140             .where(TelemetryRecord.recorded_at < cutoff)
+141         )
+142         eligible_count = int((await self.db.execute(count_stmt)).scalar_one())
+143 
+144         if not dry_run and eligible_count > 0:
+145             await self.db.execute(
+146                 delete(TelemetryRecord).where(TelemetryRecord.recorded_at < cutoff)
+147             )
+148             await self.db.commit()
+149             await self.audit_repo.record_action(
+150                 actor_user_id=actor_user_id,
+151                 action="system.telemetry_pruned",
+152                 entity_type="telemetry_record",
+153                 entity_id="bulk",
+154                 new_values={
+155                     "retention_days": retention_days,
+156                     "cutoff_utc": cutoff.isoformat(),
+157                     "deleted_count": eligible_count,
+158                 },
+159                 ip_address=ip_address,
+160             )
+161 
+162         return TelemetryPruneResponse(
+163             retention_days=retention_days,
+164             cutoff_utc=cutoff,
+165             dry_run=dry_run,
+166             affected_records=eligible_count,
+167         )
+168 
+169     async def sweep_expired_certificates(
+170         self,
+171         actor_user_id: uuid.UUID,
+172         ip_address: str | None = None,
+173     ) -> CertificateSweepResponse:
+174         """Transition all ACTIVE IoT certificates past their expires_at timestamp to EXPIRED."""
+175         now = datetime.now(UTC)
+176         active_certs = list(
+177             (
+178                 await self.db.execute(
+179                     select(Certificate).where(Certificate.status == CertificateStatus.ACTIVE)
+180                 )
+181             )
+182             .scalars()
+183             .all()
+184         )
+185 
+186         expired_ids: list[str] = []
+187         for cert in active_certs:
+188             if _as_utc(cert.expires_at) <= now:
+189                 cert.status = CertificateStatus.EXPIRED
+190                 expired_ids.append(str(cert.id))
+191 
+192         if expired_ids:
+193             await self.db.commit()
+194             await self.audit_repo.record_action(
+195                 actor_user_id=actor_user_id,
+196                 action="system.certificates_swept",
+197                 entity_type="certificate",
+198                 entity_id="bulk",
+199                 new_values={"expired_count": len(expired_ids), "certificate_ids": expired_ids},
+200                 ip_address=ip_address,
+201             )
+202 
+203         return CertificateSweepResponse(
+204             checked_at_utc=now,
+205             expired_count=len(expired_ids),
+206             expired_certificate_ids=expired_ids,
+207         )
+208 
+209     async def run_fleet_watchdog(
+210         self,
+211         heartbeat_timeout_minutes: int,
+212         actor_user_id: uuid.UUID,
+213         ip_address: str | None = None,
+214     ) -> WatchdogRunResponse:
+215         """
+216         Enforce operational SLAs across the fleet:
+217         - Mark ONLINE modules whose last_heartbeat_at exceeds the timeout as OFFLINE.
+218         - Mark PENDING / IN_PROGRESS inspection tasks past due_at as OVERDUE.
+219         """
+220         now = datetime.now(UTC)
+221         hb_cutoff = now - timedelta(minutes=heartbeat_timeout_minutes)
+222 
+223         online_eq = list(
+224             (
+225                 await self.db.execute(
+226                     select(EquipmentPassport).where(
+227                         EquipmentPassport.status == EquipmentStatus.ONLINE
+228                     )
+229                 )
+230             )
+231             .scalars()
+232             .all()
+233         )
+234         marked_offline = 0
+235         for eq in online_eq:
+236             if eq.last_heartbeat_at is None or _as_utc(eq.last_heartbeat_at) < hb_cutoff:
+237                 eq.status = EquipmentStatus.OFFLINE
+238                 marked_offline += 1
+239 
+240         pending_tasks = list(
+241             (
+242                 await self.db.execute(
+243                     select(InspectionTask).where(
+244                         InspectionTask.status.in_(
+245                             [InspectionTaskStatus.PENDING, InspectionTaskStatus.IN_PROGRESS]
+246                         )
+247                     )
+248                 )
+249             )
+250             .scalars()
+251             .all()
+252         )
+253         marked_overdue = 0
+254         for task in pending_tasks:
+255             if _as_utc(task.scheduled_due_at) < now:
+256                 task.status = InspectionTaskStatus.OVERDUE
+257                 marked_overdue += 1
+258 
+259         if marked_offline > 0 or marked_overdue > 0:
+260             await self.db.commit()
+261 
+262         await self.audit_repo.record_action(
+263             actor_user_id=actor_user_id,
+264             action="system.watchdog_executed",
+265             entity_type="system",
+266             entity_id="fleet_watchdog",
+267             new_values={
+268                 "heartbeat_timeout_minutes": heartbeat_timeout_minutes,
+269                 "equipment_marked_offline": marked_offline,
+270                 "tasks_marked_overdue": marked_overdue,
+271             },
+272             ip_address=ip_address,
+273         )
+274 
+275         return WatchdogRunResponse(
+276             executed_at_utc=now,
+277             heartbeat_timeout_minutes=heartbeat_timeout_minutes,
+278             equipment_marked_offline=marked_offline,
+279             tasks_marked_overdue=marked_overdue,
+280         )
+281 
+282     async def create_json_backup(
+283         self,
+284         actor_user_id: uuid.UUID,
+285         ip_address: str | None = None,
+286     ) -> BackupSnapshotResponse:
+287         """
+288         Export a deterministic, SHA-256 checksummed logical snapshot of core server tables.
+289 
+290         Excludes sensitive secrets (password hashes and raw IoT API keys).
+291         """
+292         now = datetime.now(UTC)
+293         users = list((await self.db.execute(select(User))).scalars().all())
+294         equipment = list((await self.db.execute(select(EquipmentPassport))).scalars().all())
+295         templates = list((await self.db.execute(select(ChecklistTemplate))).scalars().all())
+296         certs = list((await self.db.execute(select(Certificate))).scalars().all())
+297         aggregates = list((await self.db.execute(select(TelemetryAggregate))).scalars().all())
+298 
+299         payload = {
+300             "users": [
+301                 {
+302                     "id": str(u.id),
+303                     "email": u.email,
+304                     "full_name": u.full_name,
+305                     "role": u.role.value,
+306                     "is_active": u.is_active,
+307                     "preferred_language": u.preferred_language.value,
+308                     "preferred_unit_system": u.preferred_unit_system.value,
+309                     "timezone": u.timezone,
+310                 }
+311                 for u in users
+312             ],
+313             "equipment_passports": [
+314                 {
+315                     "id": str(eq.id),
+316                     "serial_number": eq.serial_number,
+317                     "qr_token": eq.qr_token,
+318                     "name_uk": eq.name_uk,
+319                     "name_en": eq.name_en,
+320                     "model_code": eq.model_code,
+321                     "location_name": eq.location_name,
+322                     "temp_min_c": eq.temp_min_c,
+323                     "temp_max_c": eq.temp_max_c,
+324                     "humidity_max_pct": eq.humidity_max_pct,
+325                     "status": eq.status.value,
+326                 }
+327                 for eq in equipment
+328             ],
+329             "checklist_templates": [
+330                 {
+331                     "id": str(t.id),
+332                     "title_uk": t.title_uk,
+333                     "title_en": t.title_en,
+334                     "version": t.version,
+335                     "is_active": t.is_active,
+336                 }
+337                 for t in templates
+338             ],
+339             "certificates": [
+340                 {
+341                     "id": str(c.id),
+342                     "equipment_id": str(c.equipment_id) if c.equipment_id else None,
+343                     "subject_name": c.subject_name,
+344                     "status": c.status.value,
+345                     "expires_at": _as_utc(c.expires_at).isoformat(),
+346                 }
+347                 for c in certs
+348             ],
+349             "telemetry_aggregates": [
+350                 {
+351                     "id": str(a.id),
+352                     "equipment_id": str(a.equipment_id),
+353                     "bucket_start": _as_utc(a.bucket_start).isoformat(),
+354                     "granularity": a.granularity.value,
+355                     "avg_temp_c": a.avg_temp_c,
+356                     "min_temp_c": a.min_temp_c,
+357                     "max_temp_c": a.max_temp_c,
+358                     "avg_humidity_pct": a.avg_humidity_pct,
+359                     "breach_count": a.breach_count,
+360                     "sample_count": a.sample_count,
+361                 }
+362                 for a in aggregates
+363             ],
+364         }
+365 
+366         canonical_json = json.dumps(payload, sort_keys=True, ensure_ascii=False)
+367         checksum = hashlib.sha256(canonical_json.encode("utf-8")).hexdigest()
+368         counts = {k: len(v) for k, v in payload.items()}
+369 
+370         await self.audit_repo.record_action(
+371             actor_user_id=actor_user_id,
+372             action="system.backup_created",
+373             entity_type="system",
+374             entity_id=checksum[:16],
+375             new_values={"checksum_sha256": checksum, "entity_counts": counts},
+376             ip_address=ip_address,
+377         )
+378 
+379         return BackupSnapshotResponse(
+380             snapshot_version="1.0",
+381             generated_at_utc=now,
+382             checksum_sha256=checksum,
+383             entity_counts=counts,
+384             payload=payload,
+385         )
+386 
+387     async def export_audit_logs_csv(
+388         self,
+389         entity_type: str | None = None,
+390         action: str | None = None,
+391         limit: int = 1000,
+392     ) -> str:
+393         """Render filtered immutable audit logs as a UTF-8 CSV string for compliance export."""
+394         items, _ = await self.audit_repo.list_filtered(
+395             entity_type=entity_type, action=action, offset=0, limit=limit
+396         )
+397         buffer = io.StringIO()
+398         writer = csv.writer(buffer)
+399         writer.writerow(
+400             [
+401                 "id",
+402                 "created_at_utc",
+403                 "actor_user_id",
+404                 "action",
+405                 "entity_type",
+406                 "entity_id",
+407                 "ip_address",
+408                 "old_values",
+409                 "new_values",
+410             ]
+411         )
+412         for entry in items:
+413             writer.writerow(
+414                 [
+415                     entry.id,
+416                     _as_utc(entry.created_at).isoformat(),
+417                     str(entry.actor_user_id) if entry.actor_user_id else "",
+418                     entry.action,
+419                     entry.entity_type,
+420                     entry.entity_id,
+421                     entry.ip_address or "",
+422                     json.dumps(entry.old_values_json, ensure_ascii=False)
+423                     if entry.old_values_json
+424                     else "",
+425                     json.dumps(entry.new_values_json, ensure_ascii=False)
+426                     if entry.new_values_json
+427                     else "",
+428                 ]
+429             )
+430         return buffer.getvalue()
+Лістинг Б.2 — Маршрутизатор функцій адміністрування з контролем доступу RBAC (app/api/v1/admin.py):
+  1 """Privileged server administration, diagnostics, maintenance, and backup endpoints."""
+  2 
+  3 from fastapi import APIRouter, Depends, Query, Request
+  4 from fastapi.responses import Response
+  5 from sqlalchemy.ext.asyncio import AsyncSession
+  6 
+  7 from app.core.database import get_db
+  8 from app.core.security import require_roles
+  9 from app.models.enums import UserRole
+ 10 from app.models.user import User
+ 11 from app.schemas.admin import (
+ 12     BackupSnapshotResponse,
+ 13     CertificateSweepResponse,
+ 14     SystemStatsResponse,
+ 15     TelemetryPruneRequest,
+ 16     TelemetryPruneResponse,
+ 17     WatchdogRequest,
+ 18     WatchdogRunResponse,
+ 19 )
+ 20 from app.services.admin_service import AdminService
+ 21 
+ 22 router = APIRouter(prefix="/admin", tags=["Server Administration"])
+ 23 
+ 24 
+ 25 @router.get(
+ 26     "/stats",
+ 27     response_model=SystemStatsResponse,
+ 28     summary="Retrieve database entity counts and server runtime diagnostics (Admin only)",
+ 29 )
+ 30 async def get_system_stats(
+ 31     _: User = Depends(require_roles(UserRole.ADMIN)),
+ 32     db: AsyncSession = Depends(get_db),
+ 33 ) -> SystemStatsResponse:
+ 34     """Return operational counts for users, equipment, certificates, telemetry, and audit logs."""
+ 35     service = AdminService(db)
+ 36     return await service.get_system_stats()
+ 37 
+ 38 
+ 39 @router.post(
+ 40     "/backup",
+ 41     response_model=BackupSnapshotResponse,
+ 42     summary="Create a SHA-256 checksummed logical JSON backup snapshot (Admin only)",
+ 43 )
+ 44 async def create_backup_snapshot(
+ 45     request: Request,
+ 46     admin_user: User = Depends(require_roles(UserRole.ADMIN)),
+ 47     db: AsyncSession = Depends(get_db),
+ 48 ) -> BackupSnapshotResponse:
+ 49     """Export core operational tables as a verified JSON snapshot and record an audit entry."""
+ 50     service = AdminService(db)
+ 51     return await service.create_json_backup(
+ 52         actor_user_id=admin_user.id,
+ 53         ip_address=request.client.host if request.client else None,
+ 54     )
+ 55 
+ 56 
+ 57 @router.post(
+ 58     "/maintenance/prune-telemetry",
+ 59     response_model=TelemetryPruneResponse,
+ 60     summary="Prune aged raw telemetry records according to retention policy (Admin only)",
+ 61 )
+ 62 async def prune_telemetry(
+ 63     payload: TelemetryPruneRequest,
+ 64     request: Request,
+ 65     admin_user: User = Depends(require_roles(UserRole.ADMIN)),
+ 66     db: AsyncSession = Depends(get_db),
+ 67 ) -> TelemetryPruneResponse:
+ 68     """Delete or dry-run count raw telemetry records older than the configured retention period."""
+ 69     service = AdminService(db)
+ 70     return await service.prune_old_telemetry(
+ 71         retention_days=payload.retention_days,
+ 72         dry_run=payload.dry_run,
+ 73         actor_user_id=admin_user.id,
+ 74         ip_address=request.client.host if request.client else None,
+ 75     )
+ 76 
+ 77 
+ 78 @router.post(
+ 79     "/maintenance/sweep-certificates",
+ 80     response_model=CertificateSweepResponse,
+ 81     summary="Sweep and mark expired IoT device certificates as EXPIRED (Admin only)",
+ 82 )
+ 83 async def sweep_certificates(
+ 84     request: Request,
+ 85     admin_user: User = Depends(require_roles(UserRole.ADMIN)),
+ 86     db: AsyncSession = Depends(get_db),
+ 87 ) -> CertificateSweepResponse:
+ 88     """Automatically transition expired ACTIVE IoT certificates to EXPIRED status."""
+ 89     service = AdminService(db)
+ 90     return await service.sweep_expired_certificates(
+ 91         actor_user_id=admin_user.id,
+ 92         ip_address=request.client.host if request.client else None,
+ 93     )
+ 94 
+ 95 
+ 96 @router.post(
+ 97     "/maintenance/run-watchdog",
+ 98     response_model=WatchdogRunResponse,
+ 99     summary="Run fleet SLA watchdog for offline heartbeats and overdue tasks (Admin only)",
+100 )
+101 async def run_fleet_watchdog(
+102     payload: WatchdogRequest,
+103     request: Request,
+104     admin_user: User = Depends(require_roles(UserRole.ADMIN)),
+105     db: AsyncSession = Depends(get_db),
+106 ) -> WatchdogRunResponse:
+107     """Mark stale ONLINE modules as OFFLINE and past-due inspection tasks as OVERDUE."""
+108     service = AdminService(db)
+109     return await service.run_fleet_watchdog(
+110         heartbeat_timeout_minutes=payload.heartbeat_timeout_minutes,
+111         actor_user_id=admin_user.id,
+112         ip_address=request.client.host if request.client else None,
+113     )
+114 
+115 
+116 @router.get(
+117     "/audit-logs/export",
+118     summary="Export immutable audit trail as UTF-8 CSV (Admin only)",
+119 )
+120 async def export_audit_logs_csv(
+121     entity_type: str | None = Query(default=None),
+122     action: str | None = Query(default=None),
+123     limit: int = Query(default=1000, ge=1, le=5000),
+124     _: User = Depends(require_roles(UserRole.ADMIN)),
+125     db: AsyncSession = Depends(get_db),
+126 ) -> Response:
+127     """Download filtered audit log records in CSV format for SIEM ingestion or compliance."""
+128     service = AdminService(db)
+129     csv_text = await service.export_audit_logs_csv(
+130         entity_type=entity_type, action=action, limit=limit
+131     )
+132     return Response(
+133         content=csv_text.encode("utf-8"),
+134         media_type="text/csv; charset=utf-8",
+135         headers={"Content-Disposition": 'attachment; filename="tempeye_audit_logs.csv"'},
+136     )

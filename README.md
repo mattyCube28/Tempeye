@@ -26,20 +26,22 @@ TempEye is an asynchronous backend platform for real-time IoT microclimate monit
 │   └── versions/
 │       └── 0001_initial_schema.py
 ├── app/
-│   ├── api/v1/               # Modular FastAPI routers (11 domain modules, 35 paths)
+│   ├── api/v1/               # Modular FastAPI routers (13 domain modules, 45 paths)
 │   ├── core/                 # Settings, async DB engine, JWT/RBAC/IoT security, i18n, error handlers
 │   ├── models/               # SQLAlchemy 2.0 declarative ORM models (14 tables)
 │   ├── repositories/         # Generic BaseRepository[ModelT] & domain repositories
 │   ├── schemas/              # Pydantic v2 DTOs & pagination wrappers
+│   ├── services/             # Business logic (AnalyticsService) & server administration (AdminService)
 │   ├── main.py               # FastAPI application factory & CORS middleware
 │   └── seed.py               # Idempotent initial data seeder
 ├── docs/
-│   ├── diagrams/             # Architecture, UML Use Case, ER, and DB Schema source files
+│   ├── diagrams/             # Architecture, UML Use Case, ER, DB Schema, Activity, and Interaction diagrams
 │   ├── openapi.json          # Exported OpenAPI 3.1.0 specification
 │   └── schema.sql            # Standalone PostgreSQL 16 DDL script
 ├── tests/
 │   ├── conftest.py           # Isolated async DB session & ASGI client fixtures
 │   ├── test_api_workflows.py # End-to-end RBAC, IoT ingest, mobile sync, and i18n tests
+│   ├── test_business_logic_and_admin.py # Unit & integration tests for EHI, OLS, EMA, backup, watchdog
 │   └── test_db_repositories.py
 ├── Dockerfile
 ├── alembic.ini

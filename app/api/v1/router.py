@@ -5,6 +5,8 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1 import (
+    admin,
+    analytics,
     audit,
     auth,
     certificates,
@@ -26,12 +28,14 @@ api_router.include_router(users.router)
 api_router.include_router(equipment.router)
 api_router.include_router(documents.router)
 api_router.include_router(telemetry.router)
+api_router.include_router(analytics.router)
 api_router.include_router(checklists.router)
 api_router.include_router(inspections.router)
 api_router.include_router(defects.router)
 api_router.include_router(service_acts.router)
 api_router.include_router(certificates.router)
 api_router.include_router(audit.router)
+api_router.include_router(admin.router)
 
 
 @api_router.get("/health", tags=["System Health"], summary="Database connectivity check")
