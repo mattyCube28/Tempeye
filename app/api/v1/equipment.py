@@ -55,7 +55,7 @@ async def create_equipment(
     admin_user: User = Depends(require_roles(UserRole.ADMIN)),
     db: AsyncSession = Depends(get_db),
 ) -> EquipmentResponse:
-    """Register a new energy module mockup passport in PostgreSQL."""
+    """Register a new energy module passport in PostgreSQL."""
     repo = EquipmentRepository(db)
     if await repo.get_by_serial(payload.serial_number) is not None:
         raise ConflictError("common.conflict")

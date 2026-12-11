@@ -25,7 +25,7 @@ def utc_now() -> datetime:
 
 
 class EquipmentPassport(Base):
-    """Digital passport of an autonomous energy module mockup (MF-8)."""
+    """Digital passport of an autonomous energy module."""
 
     __tablename__ = "equipment_passports"
 

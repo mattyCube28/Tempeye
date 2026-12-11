@@ -455,7 +455,7 @@
           "Equipment Passports"
         ],
         "summary": "Create a new equipment passport (Admin only)",
-        "description": "Register a new energy module mockup passport in PostgreSQL.",
+        "description": "Register a new energy module passport in PostgreSQL.",
         "operationId": "create_equipment_api_v1_equipment_post",
         "security": [
           {
@@ -4679,7 +4679,7 @@
           "alert"
         ],
         "title": "EquipmentStatus",
-        "description": "Operational state of an autonomous energy module mockup."
+        "description": "Operational state of an autonomous energy module."
       },
       "EquipmentUpdate": {
         "properties": {

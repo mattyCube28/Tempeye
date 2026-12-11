@@ -34,7 +34,7 @@ class CertificateStatus(StrEnum):
 
 
 class EquipmentStatus(StrEnum):
-    """Operational state of an autonomous energy module mockup."""
+    """Operational state of an autonomous energy module."""
 
     ONLINE = "online"
     OFFLINE = "offline"

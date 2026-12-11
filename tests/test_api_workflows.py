@@ -119,7 +119,7 @@ async def test_full_tempeye_api_workflow(
             "name_uk": "Тест",
             "name_en": "Test",
             "model_code": "AE-1",
-            "location_name": "NURE",
+            "location_name": "North Substation",
         },
         headers=obs_hdr,
     )

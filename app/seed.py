@@ -67,10 +67,10 @@ async def seed_database() -> None:
         module = EquipmentPassport(
             serial_number="APOLLO-MOD-001",
             qr_token="QR-APOLLO-MOD-001",
-            name_uk="Автономний енергомодуль Аполло-1 (Макет)",
-            name_en="Apollo-1 Autonomous Energy Module (Mockup)",
+            name_uk="Автономний енергомодуль Аполло-1",
+            name_en="Apollo-1 Autonomous Energy Module",
             model_code="AE-MICRO-2026",
-            location_name="Лабораторний стенд ХНУРЕ, секція А",
+            location_name="North Substation, Sector A",
             latitude=50.0150,
             longitude=36.2284,
             commissioned_at=datetime.now(UTC),

@@ -29,7 +29,7 @@ Thumbs.db
 .vscode/
 .idea/
 
-# Lab 1 & local working docx files (not pushed to GitHub repo)
+# Local working documents & scratch files
 all_paragraphs.txt
 build_perfect_doc.py
 docx_full_text.txt
@@ -40,3 +40,7 @@ user_input_content.txt
 *.docx
 *.pdf
 *.png
+
+# PlatformIO / Wokwi build outputs & 3rd-party libs
+.pio/
+iot/.pio/
