@@ -1,0 +1,45 @@
+@startuml TempEye_IoT_UseCases
+skinparam monochrome true
+skinparam shadowing false
+skinparam backgroundColor white
+skinparam dpi 150
+skinparam defaultFontName "Arial"
+skinparam defaultFontSize 12
+skinparam packageStyle rectangle
+
+top to bottom direction
+
+actor "Таймер пристрою\n(millis / RTOS)" as Timer
+actor "Оператор / Інженер\n(Serial CLI та стенд)" as Operator
+
+rectangle "IoT-клієнт TempEye (ESP32 + Wokwi)" {
+    usecase "UC-IoT-01: Збір показів DHT22\nта геркона корпусу" as UCI01
+    usecase "UC-IoT-02: Валідація, EMA-згладжування,\nточка роси та Z-score/OLS аналіз" as UCI02
+    usecase "UC-IoT-03: Розрахунок індексу ризику\nта гістерезис тривог" as UCI03
+    usecase "UC-IoT-04: Індикація стану\nна LED та OLED SSD1306" as UCI04
+    usecase "UC-IoT-05: Налаштування порогів, URL,\nключа та i18n (NVS Preferences)" as UCI05
+    usecase "UC-IoT-06: Апаратна самодіагностика\n(кнопка / selftest)" as UCI06
+    usecase "UC-IoT-07: Буферизація телеметрії\nу LittleFS (FIFO)" as UCI07
+    usecase "UC-IoT-08: Пакетна та live-передача\nтелеметрії (X-Device-Key)" as UCI08
+    usecase "UC-IoT-09: Відправка періодичного\nHeartbeat Ping" as UCI09
+}
+
+actor "Сервер TempEye\n(FastAPI REST API)" as Server
+
+Timer --> UCI01
+Timer --> UCI09
+Operator --> UCI05
+Operator --> UCI06
+Operator --> UCI08 : примусова\nсинхронізація (sync)
+
+UCI01 ..> UCI02 : <<include>>
+UCI02 ..> UCI03 : <<include>>
+UCI03 ..> UCI04 : <<include>>
+UCI03 ..> UCI08 : <<include>>
+UCI07 ..> UCI08 : <<extend>>\n(офлайн / збій)
+UCI06 ..> UCI04 : <<include>>
+
+UCI08 --> Server : POST /api/v1/telemetry/ingest
+UCI09 --> Server : POST /api/v1/telemetry/heartbeat
+UCI06 --> Server : GET /api/v1/health
+@enduml

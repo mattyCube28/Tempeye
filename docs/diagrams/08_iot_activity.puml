@@ -1,0 +1,56 @@
+@startuml TempEye_IoT_Activity
+skinparam monochrome true
+skinparam shadowing false
+skinparam backgroundColor white
+skinparam dpi 150
+skinparam defaultFontName "Arial"
+skinparam defaultFontSize 11
+
+title UML-діаграма діяльності IoT-клієнта TempEye\n(Математична обробка, налаштування NVS, буфер LittleFS та синхронізація)
+
+|Оператор / Ініціалізація|
+start
+:Запуск ESP32:\nініціалізація NVS (ConfigManager),\nLittleFS (TelemetryBuffer), GPIO/OLED, DHT22;
+:Підключення до Wi-Fi (Wokwi-GUEST)\nта синхронізація часу NTP (UTC);
+
+|Цикл опитування та Serial CLI|
+fork
+  :Опитування Serial CLI (115200 бод);\nОбробка команд (set/status/offline/sync/selftest);
+  if (Надійшла команда налаштування?) then (Так)
+    :Валідація параметрів\nта збереження в NVS Preferences;
+    :Оновлення індикації та параметрів;
+  endif
+fork again
+  :Опитування геркона (250 мс)\nта таймера телеметрії / кнопки selftest;
+  :Зчитування T, RH з DHT22\nта стану корпусу з геркона;
+
+  |Бізнес-логіка (SensorAnalytics)|
+  if (Дані валідні?\nT in [-60;150], RH in [0;100]) then (Ні)
+    :Пропуск виміру\nта запис попередження у лог;
+  else (Так)
+    :EMA-згладжування температури та вологості;
+    :Оновлення ковзного вікна (N=10):\nZ-score аномалії та МНК-тренд dT/dt;
+    :Розрахунок точки роси Магнуса–Тетенса\nта запасу конденсації (T - Td);
+    :Оцінка індексу ризику [0..100]\nта гістерезис прапорців тривог;
+
+    |Мережа та буфер LittleFS|
+    if (Режим offline_sim АБО немає Wi-Fi?) then (Так)
+      :Формування UUIDv4 та запис\nу /telemetry_queue.jsonl (LittleFS, max 100);
+    else (Ні)
+      if (У LittleFS є черга?) then (Так)
+        :Читання пакету (до 10 записів)\nта POST /api/v1/telemetry/ingest;
+        if (HTTP 201 OK?) then (Так)
+          :Видалення переданих записів із черги;
+        endif
+      endif
+      :Відправка поточного запису (source_mode=live);
+      if (Помилка HTTP?) then (Так)
+        :Збереження запису у LittleFS як buffered_littlefs;
+      endif
+    endif
+    :Оновлення LED (зелений/червоний/синій)\nта OLED SSD1306;
+  endif
+end fork
+
+stop
+@enduml

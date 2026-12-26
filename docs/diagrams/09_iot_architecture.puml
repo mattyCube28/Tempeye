@@ -1,0 +1,59 @@
+@startuml TempEye_IoT_Architecture
+skinparam monochrome true
+skinparam shadowing false
+skinparam backgroundColor white
+skinparam dpi 150
+skinparam defaultFontName "Arial"
+skinparam defaultFontSize 11
+skinparam componentStyle rectangle
+
+left to right direction
+
+package "Апаратна периферія\n(ESP32 DevKitC v4 / Wokwi)" as HW {
+    [DHT22\nGPIO 15 (T, RH)] as DHT
+    [Геркон (Slide Switch)\nGPIO 14 (INPUT_PULLUP)] as REED
+    [Кнопка SELFTEST\nGPIO 33 (INPUT_PULLUP)] as BTN
+    [LED ONLINE / ALERT / NET\nGPIO 25 / 26 / 27 (220 Ом)] as LEDS
+    [OLED SSD1306 128x64\nI2C 0x3C (GPIO 21 / 22)] as OLED
+}
+
+package "Вбудоване ПЗ IoT-клієнта TempEye\n(C++17 / Arduino / PlatformIO)" as FW {
+    [main.cpp\nНеблокувальний цикл millis()] as MAIN
+    [SensorAnalytics\n(EMA, Магнус–Тетенс,\nZ-score, МНК, ризик, гістерезис)] as ANALYTICS
+    [ConfigManager\n(Валідація та конфіг)] as CFG
+    [TelemetryBuffer\n(FIFO JSONL, UUIDv4)] as BUF
+    [TempEyeClient\n(Wi-Fi, NTP, HTTP/HTTPS)] as NET
+    [HardwareUi\n(GPIO, OLED, антидребезг)] as UI
+    [SerialCli\n(18 команд, uk/en, ехо)] as CLI
+}
+
+database "Пам'ять ESP32" as MEM {
+    [NVS Preferences\n("tempeye_cfg")] as NVS
+    [LittleFS\n(/telemetry_queue.jsonl)] as LFS
+}
+
+cloud "Зовнішні сервіси" as EXT {
+    [NTP-сервери\npool.ntp.org] as NTP
+    [FastAPI Backend\n/api/v1/telemetry/*\n/api/v1/health] as API
+}
+
+DHT --> MAIN
+REED --> UI
+BTN --> UI
+UI --> LEDS
+UI --> OLED
+
+MAIN --> UI
+MAIN --> ANALYTICS
+MAIN --> CFG
+MAIN --> BUF
+MAIN --> NET
+MAIN --> CLI
+
+CLI --> CFG : set / reset
+CLI --> BUF : sync / status
+CFG <--> NVS : load / save
+BUF <--> LFS : FIFO queue
+NET --> NTP : UDP 123 (UTC)
+NET --> API : Wi-Fi Wokwi-GUEST\nX-Device-Key JSON
+@enduml
