@@ -1,0 +1,70 @@
+@startuml TempEye_E2E_Demo_Sequence
+skinparam monochrome true
+skinparam shadowing false
+skinparam backgroundColor white
+skinparam dpi 150
+skinparam defaultFontName "Arial"
+skinparam defaultFontSize 11
+autonumber
+
+actor "Інженер /\nАдміністратор" as USER
+participant "IoT-клієнт ESP32\n(Wokwi)" as IOT
+participant "FastAPI API\n(tempeye-api)" as API
+participant "LlmActService\n(MF-10)" as LLM
+database "PostgreSQL 16\n(tempeye-postgres)" as DB
+participant "Зовнішній LLM API\n(Gemini / HF)" as EXT
+
+== 1. Налаштування IoT та телеметрія (онлайн і LittleFS) ==
+USER -> IOT : set server, set thresholds, set lang uk/en, selftest
+IOT -> API : GET /api/v1/health
+API -> DB : SELECT 1
+DB --> API : OK
+API --> IOT : 200 OK {"status": "ok"}
+
+IOT -> API : POST /api/v1/telemetry/ingest (live / buffered_littlefs, UUIDv4)
+API -> DB : INSERT ON CONFLICT DO NOTHING (equipment_id, client_record_id)
+DB --> API : inserted_count, skipped_duplicates
+API --> IOT : 201 Created (resulting_status)
+
+IOT -> API : POST /api/v1/telemetry/heartbeat
+API -> DB : UPDATE last_heartbeat_at
+API --> IOT : 200 OK
+
+== 2. Бізнес-логіка та аналітика ==
+USER -> API : GET /api/v1/analytics/equipment/{id}/health
+API -> DB : SELECT telemetry, defects, tasks
+DB --> API : дані енергомодуля
+API --> USER : 200 OK (EHI, Dew Point, OLS, Z-score)
+
+USER -> API : POST /api/v1/analytics/equipment/{id}/aggregate
+API -> DB : UPSERT telemetry_aggregates (hourly)
+API --> USER : 200 OK
+
+== 3. Інспекція, MF-10 та цифровий підпис ==
+USER -> API : POST /api/v1/inspections/sync (client_uuid)
+API -> DB : INSERT inspections
+API --> USER : 201 Created
+
+USER -> API : POST /api/v1/service-acts/generate (inspection_id)
+API -> LLM : build_prompt(JSON) -> generate_draft()
+LLM --> EXT : HTTPS (резерв: детермінований шаблон)
+EXT --> LLM : текст чернетки або timeout
+LLM --> API : draft_text, llm_provider, llm_model
+API -> DB : INSERT service_acts + audit_logs
+API --> USER : 201 Created (draft)
+
+USER -> API : POST /api/v1/service-acts/{id}/sign
+API -> DB : UPDATE signature_hash (SHA-256), status=signed
+API --> USER : 200 OK
+
+== 4. Адміністрування та безпека ==
+USER -> API : GET /api/v1/admin/stats
+API --> USER : 200 OK
+USER -> API : POST /api/v1/admin/backup
+API -> DB : SELECT сутності + запис в audit_logs
+API --> USER : 200 OK (JSON + checksum_sha256)
+USER -> API : POST /api/v1/admin/maintenance/run-watchdog
+API --> USER : 200 OK
+USER -> API : GET /api/v1/admin/audit-logs/export
+API --> USER : 200 OK (UTF-8 CSV)
+@enduml

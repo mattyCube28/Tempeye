@@ -3,7 +3,7 @@
   "info": {
     "title": "TempEye Backend API",
     "description": "REST API and PostgreSQL data layer for TempEye — Digital Technical Inspection Logging & Enclosure Monitoring Ecosystem for Autonomous Energy Modules.",
-    "version": "0.3.0"
+    "version": "0.5.0"
   },
   "paths": {
     "/api/v1/auth/register": {
@@ -2388,6 +2388,53 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/service-acts/generate": {
+      "post": {
+        "tags": [
+          "Service Acts"
+        ],
+        "summary": "Auto-generate a preliminary service act draft from inspection data (MF-10)",
+        "description": "Build a JSON-grounded prompt and generate a draft via LLM or deterministic fallback.",
+        "operationId": "generate_service_act_draft_api_v1_service_acts_generate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServiceActGenerateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceActResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/api/v1/service-acts/{act_id}": {
@@ -5653,6 +5700,60 @@
         ],
         "title": "ServiceActCreate",
         "description": "Payload to create a service act draft linked to a completed inspection."
+      },
+      "ServiceActGenerateRequest": {
+        "properties": {
+          "inspection_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Inspection Id"
+          },
+          "act_number": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 3
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Act Number"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "uk",
+                  "en"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "gemini",
+              "huggingface",
+              "template"
+            ],
+            "title": "Provider",
+            "default": "auto"
+          }
+        },
+        "type": "object",
+        "required": [
+          "inspection_id"
+        ],
+        "title": "ServiceActGenerateRequest",
+        "description": "Payload to automatically generate a preliminary service act draft (MF-10)."
       },
       "ServiceActResponse": {
         "properties": {

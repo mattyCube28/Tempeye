@@ -2,7 +2,7 @@
 
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -187,6 +187,15 @@ class DefectResponse(BaseModel):
     detected_at: datetime
     resolved_at: datetime | None
     photos: list[DefectPhotoResponse] = Field(default_factory=list)
+
+
+class ServiceActGenerateRequest(BaseModel):
+    """Payload to automatically generate a preliminary service act draft (MF-10)."""
+
+    inspection_id: uuid.UUID
+    act_number: str | None = Field(default=None, min_length=3, max_length=64)
+    language: Literal["uk", "en"] | None = None
+    provider: Literal["auto", "gemini", "huggingface", "template"] = "auto"
 
 
 class ServiceActCreate(BaseModel):

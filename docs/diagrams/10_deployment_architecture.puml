@@ -1,0 +1,62 @@
+@startuml TempEye_Deployment_Architecture
+skinparam monochrome true
+skinparam shadowing false
+skinparam backgroundColor white
+skinparam dpi 150
+skinparam defaultFontName "Arial"
+skinparam defaultFontSize 11
+skinparam componentStyle rectangle
+skinparam nodesep 40
+skinparam ranksep 55
+left to right direction
+
+node "Робочий хост / Docker Engine (docker-compose.yml)" as HOST {
+    node "Контейнер tempeye-api\n(Python 3.12-slim, порт 8000)" as API_BOX {
+        [Alembic + app.seed\nМіграції та початкові дані] as INIT
+        [FastAPI + Uvicorn\nREST API (/api/v1)] as FASTAPI
+        [AnalyticsService\nEHI, EMA, Точка роси, МНК, Z-score] as ANALYTICS
+        [LlmActService (MF-10)\nПромпти JSON та шаблонний фолбек] as LLM_SVC
+        [AdminService\nБекап SHA-256, Watchdog, CSV] as ADMIN_SVC
+    }
+
+    node "Контейнер tempeye-postgres\n(PostgreSQL 16-alpine, 5433:5432)" as DB_BOX {
+        database "tempeye_db\n(14 таблиць, TIMESTAMPTZ, JSONB)" as DB
+        storage "Том tempeye_pgdata" as VOL
+    }
+}
+
+node "Хмарний тунель HTTPS/HTTP\n(Cloudflare Quick Tunnel / Pinggy)" as TUNNEL
+
+node "Середовище симуляції Wokwi\n(IoT-вузол ESP32 DevKitC v4)" as WOKWI {
+    [DHT22 + Геркон + LED + OLED\nSensorAnalytics (C++17)] as ESP_LOGIC
+    [ConfigManager (NVS) +\nSerialCli (uk/en, °C/°F)] as ESP_CFG
+    [TelemetryBuffer\nLittleFS (FIFO, UUIDv4)] as ESP_BUF
+}
+
+node "Клієнтські інтерфейси\nадміністрування та тестування" as CLIENTS {
+    [Swagger UI / ReDoc\n(/docs, /redoc)] as SWAGGER
+    [Веб- та мобільний клієнти\n(REST JSON, JWT Bearer)] as WEB_MOB
+}
+
+cloud "Зовнішні сервіси" as EXT {
+    [NTP-сервери\npool.ntp.org (UDP 123)] as NTP
+    [LLM API\nGoogle Gemini / Hugging Face] as EXT_LLM
+}
+
+INIT --> DB : DDL / Seed
+FASTAPI --> ANALYTICS
+FASTAPI --> LLM_SVC
+FASTAPI --> ADMIN_SVC
+ANALYTICS --> DB : SQLAlchemy / asyncpg
+DB --- VOL
+
+ESP_LOGIC --> ESP_BUF : Офлайн-черга
+ESP_CFG --> ESP_LOGIC : Пороги, α, i18n
+WOKWI --> TUNNEL : Wi-Fi Wokwi-GUEST\nX-Device-Key JSON
+TUNNEL --> FASTAPI : /api/v1/telemetry/*\n/api/v1/health
+WOKWI --> NTP : Синхронізація UTC
+
+LLM_SVC ..> EXT_LLM : HTTPS (за наявності ключа)
+SWAGGER --> FASTAPI : HTTP :8000
+WEB_MOB --> FASTAPI : HTTP/HTTPS :8000
+@enduml

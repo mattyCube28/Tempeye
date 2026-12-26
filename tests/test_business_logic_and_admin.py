@@ -1,18 +1,21 @@
-"""Unit and integration tests for Lab 3 business logic, math models, and server administration."""
+"""Tests for business logic, analytics, LLM act drafting, and server administration."""
 
 import hashlib
 import json
 import uuid
 from datetime import UTC, datetime, timedelta
 
+import httpx
 import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import Settings
 from app.core.security import create_access_token, hash_api_key, hash_password
 from app.models.defect import Defect
 from app.models.enums import (
     CertificateStatus,
+    ChecklistFieldType,
     DefectSeverity,
     DefectStatus,
     EquipmentStatus,
@@ -23,7 +26,7 @@ from app.models.enums import (
     UserRole,
 )
 from app.models.equipment import EquipmentPassport
-from app.models.inspection import ChecklistTemplate, InspectionTask
+from app.models.inspection import ChecklistItem, ChecklistTemplate, Inspection, InspectionTask
 from app.models.telemetry import TelemetryRecord
 from app.models.user import Certificate, User
 from app.services.analytics_service import (
@@ -32,6 +35,7 @@ from app.services.analytics_service import (
     compute_ema,
     compute_ols_thermal_trend,
 )
+from app.services.llm_act_service import LlmActService
 
 
 def test_magnus_tetens_dew_point_and_condensation_risk() -> None:
@@ -365,3 +369,144 @@ async def test_admin_operations_and_rbac_enforcement(
     assert "system.backup_created" in csv_body
     assert "system.watchdog_executed" in csv_body
     assert "system.telemetry_pruned" in csv_body
+
+
+@pytest.mark.asyncio
+async def test_llm_service_act_generation_and_fallback(
+    client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify MF-10 auto-generation endpoint, conflict check, BR-3 fallback, and signing."""
+    engineer = User(
+        email="eng.llm@tempeye.ua",
+        password_hash=hash_password("EngPass123!"),
+        full_name="LLM Test Engineer",
+        role=UserRole.ENGINEER,
+        preferred_language=LanguageCode.UK,
+    )
+    db_session.add(engineer)
+    await db_session.flush()
+
+    eq = EquipmentPassport(
+        serial_number="APOLLO-LLM-01",
+        qr_token="QR-LLM-01",
+        name_uk="Енергомодуль Аполло-LLM",
+        name_en="Apollo-LLM Energy Module",
+        model_code="AE-LLM-2026",
+        location_name="Kharkiv Test Stand",
+        status=EquipmentStatus.ONLINE,
+    )
+    db_session.add(eq)
+    await db_session.flush()
+
+    tmpl = ChecklistTemplate(
+        code="GEN-LLM-01",
+        title_uk="Чек-лист LLM",
+        title_en="LLM Checklist",
+        created_by=engineer.id,
+        items=[
+            ChecklistItem(
+                order_index=1,
+                question_uk="Цілісність пломб",
+                question_en="Seals intact",
+                field_type=ChecklistFieldType.BOOLEAN,
+                is_required=True,
+            ),
+            ChecklistItem(
+                order_index=2,
+                question_uk="Напруга шини (В)",
+                question_en="Bus voltage (V)",
+                field_type=ChecklistFieldType.NUMERIC,
+                is_required=True,
+            ),
+        ],
+    )
+    db_session.add(tmpl)
+    await db_session.flush()
+
+    insp = Inspection(
+        client_uuid=uuid.uuid4(),
+        equipment_id=eq.id,
+        template_id=tmpl.id,
+        engineer_id=engineer.id,
+        started_at=datetime.now(UTC) - timedelta(minutes=15),
+        completed_at=datetime.now(UTC),
+        gps_lat=50.015,
+        gps_lng=36.2284,
+        answers_json={"1": True, "2": 24.1},
+    )
+    db_session.add(insp)
+    await db_session.flush()
+
+    defect = Defect(
+        equipment_id=eq.id,
+        inspection_id=insp.id,
+        reported_by=engineer.id,
+        title="Окислення контакту",
+        description="Незначний наліт на клемі №2.",
+        severity=DefectSeverity.MEDIUM,
+        status=DefectStatus.OPEN,
+    )
+    db_session.add(defect)
+    await db_session.commit()
+
+    eng_headers = {"Authorization": f"Bearer {create_access_token(engineer.id, engineer.role)}"}
+
+    # 1. Generate draft via REST endpoint (Ukrainian, deterministic fallback)
+    gen_resp = await client.post(
+        "/api/v1/service-acts/generate",
+        json={"inspection_id": str(insp.id), "language": "uk", "provider": "auto"},
+        headers=eng_headers,
+    )
+    assert gen_resp.status_code == 201, gen_resp.text
+    act = gen_resp.json()
+    assert act["status"] == "draft"
+    assert act["llm_provider"] == "deterministic-template"
+    assert "APOLLO-LLM-01" in act["draft_text"]
+    assert "Окислення контакту" in act["draft_text"]
+    assert "24.1" in act["draft_text"]
+
+    # Inspection status must transition to act_generated
+    insp_resp = await client.get(f"/api/v1/inspections/{insp.id}", headers=eng_headers)
+    assert insp_resp.status_code == 200
+    assert insp_resp.json()["status"] == "act_generated"
+
+    # Duplicate draft generation must return 409 Conflict
+    dup_resp = await client.post(
+        "/api/v1/service-acts/generate",
+        json={"inspection_id": str(insp.id)},
+        headers=eng_headers,
+    )
+    assert dup_resp.status_code == 409
+
+    # 2. Verify graceful fallback on external Gemini timeout (BR-3)
+    async def _raise_timeout(*args, **kwargs):
+        raise httpx.ConnectTimeout("Simulated Gemini API timeout")
+
+    with monkeypatch.context() as mp:
+        mp.setattr(httpx.AsyncClient, "post", _raise_timeout)
+        service = LlmActService(settings=Settings(GEMINI_API_KEY="dummy-test-key"))
+        fallback = await service.generate_draft(
+            equipment=eq,
+            template=tmpl,
+            inspection=insp,
+            defects=[defect],
+            act_number="ACT-2026-FALLBACK",
+            lang="en",
+            preferred_provider="gemini",
+        )
+    assert fallback.used_fallback is True
+    assert fallback.llm_provider == "deterministic-template"
+    assert "TECHNICAL SERVICE ACT No. ACT-2026-FALLBACK" in fallback.draft_text
+    assert "APOLLO-LLM-01" in fallback.draft_text
+
+    # 3. Digitally sign the generated draft and verify SHA-256 hash
+    sign_resp = await client.post(
+        f"/api/v1/service-acts/{act['id']}/sign",
+        json={},
+        headers=eng_headers,
+    )
+    assert sign_resp.status_code == 200, sign_resp.text
+    signed = sign_resp.json()
+    assert signed["status"] == "signed"
+    assert signed["signature_hash"] is not None
+    assert len(signed["signature_hash"]) == 64

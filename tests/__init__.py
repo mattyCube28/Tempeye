@@ -1,1 +1,1 @@
-"""Test suite for TempEye Lab 2 backend (DB repositories + REST API)."""
+"""Test suite for TempEye (repositories, REST API, analytics, admin, and IoT integration)."""

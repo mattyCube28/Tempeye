@@ -9,7 +9,7 @@ class Settings(BaseSettings):
     """Central configuration object for the TempEye FastAPI backend."""
 
     APP_NAME: str = "TempEye Backend API"
-    APP_VERSION: str = "0.3.0"
+    APP_VERSION: str = "0.5.0"
     DEBUG: bool = True
 
     DATABASE_URL: str = (
@@ -23,6 +23,14 @@ class Settings(BaseSettings):
 
     DEFAULT_LANGUAGE: str = "uk"
     DEFAULT_TIMEZONE: str = "Europe/Kyiv"
+
+    # LLM Integration (MF-10)
+    LLM_PROVIDER: str = "auto"
+    GEMINI_API_KEY: str | None = None
+    GEMINI_MODEL: str = "gemini-2.5-flash"
+    HUGGINGFACE_API_KEY: str | None = None
+    HUGGINGFACE_MODEL: str = "mistralai/Mistral-7B-Instruct-v0.3"
+    LLM_TIMEOUT_SECONDS: float = 15.0
 
     model_config = SettingsConfigDict(
         env_file=".env",
